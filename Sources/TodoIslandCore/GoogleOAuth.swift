@@ -44,6 +44,24 @@ public struct GoogleOAuthConfig: Equatable, Sendable {
     public static let tasksScope = "https://www.googleapis.com/auth/tasks"
     public static let authorizeEndpoint = "https://accounts.google.com/o/oauth2/v2/auth"
     public static let tokenEndpoint = "https://oauth2.googleapis.com/token"
+
+    /// Parses the `client_secret_*.json` file Google Cloud Console downloads for a Desktop OAuth client.
+    public static func parseClientJSON(_ data: Data) -> GoogleOAuthConfig? {
+        struct InstalledFile: Decodable {
+            struct Credentials: Decodable {
+                let clientID: String
+                let clientSecret: String
+                private enum CodingKeys: String, CodingKey {
+                    case clientID = "client_id"
+                    case clientSecret = "client_secret"
+                }
+            }
+            let installed: Credentials
+        }
+        guard let parsed = try? JSONDecoder().decode(InstalledFile.self, from: data) else { return nil }
+        let config = GoogleOAuthConfig(clientID: parsed.installed.clientID, clientSecret: parsed.installed.clientSecret)
+        return config.isConfigured ? config : nil
+    }
 }
 
 public enum GoogleOAuth {

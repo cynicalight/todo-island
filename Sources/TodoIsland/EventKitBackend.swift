@@ -8,7 +8,6 @@ import TodoIslandCore
 final class EventKitBackend: TaskBackend {
     let kind = BackendKind.reminders
     private(set) var lists: [TaskListSnapshot] = []
-    var supportsPriorityOrder: Bool { true }
     var onChange: (() -> Void)?
 
     var notice: BackendNotice? {
@@ -87,19 +86,6 @@ final class EventKitBackend: TaskBackend {
             reminder.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day], from: due)
         }
         try save(reminder)
-    }
-
-    func applyOrder(_ assignments: [PriorityAssignment]) async throws {
-        var dirty = false
-        for assignment in assignments {
-            guard let reminder = store.calendarItem(withIdentifier: assignment.id) as? EKReminder,
-                  reminder.priority != assignment.priority else { continue }
-            reminder.priority = assignment.priority
-            try store.save(reminder, commit: false)
-            dirty = true
-        }
-        guard dirty else { return }
-        try store.commit()
     }
 
     private func save(_ reminder: EKReminder) throws {

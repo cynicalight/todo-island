@@ -71,8 +71,14 @@ public struct ListColor: Equatable, Sendable {
             hash ^= UInt64(byte)
             hash = hash &* 0x0000_0100_0000_01b3
         }
+        // Finalize so IDs sharing base64 length/padding suffixes still spread evenly in hue.
+        hash ^= hash >> 33
+        hash = hash &* 0xff51_afd7_ed55_8ccd
+        hash ^= hash >> 33
+        hash = hash &* 0xc4ce_b9fe_1a85_ec53
+        hash ^= hash >> 33
         let hue = Double(hash % 360) / 360
-        let saturation = 0.50 + Double((hash >> 9) % 25) / 100
+        let saturation = 0.52 + Double((hash >> 9) % 22) / 100
         return hsb(hue: hue, saturation: saturation, value: 0.85)
     }
 
@@ -121,16 +127,6 @@ public enum BackendNotice: Equatable, Sendable {
     case remindersTagsNeedFullDiskAccess
 }
 
-public struct PriorityAssignment: Equatable, Sendable {
-    public var id: String
-    public var priority: Int
-
-    public init(id: String, priority: Int) {
-        self.id = id
-        self.priority = priority
-    }
-}
-
 public struct TaskFetch: Equatable, Sendable {
     public var lists: [TaskListSnapshot]
     public var tasks: [TaskSnapshot]
@@ -149,8 +145,6 @@ public protocol TaskBackend: AnyObject {
     /// Known lists after the last fetch.
     var lists: [TaskListSnapshot] { get }
     var notice: BackendNotice? { get }
-    /// Whether the backend stores an order itself (Reminders' priority); otherwise order stays local.
-    var supportsPriorityOrder: Bool { get }
     /// Called when the backend changes on its own (EventKit notifications).
     var onChange: (() -> Void)? { get set }
 
@@ -163,8 +157,6 @@ public protocol TaskBackend: AnyObject {
     /// Fields left nil are not touched; an empty `notes` clears the notes.
     func edit(id: String, title: String?, notes: String?) async throws
     func add(title: String, due: Date?) async throws
-    /// Writes the visible order as priorities; a no-op for backends without them.
-    func applyOrder(_ assignments: [PriorityAssignment]) async throws
 }
 
 public enum TaskBackendError: LocalizedError, Equatable {

@@ -127,4 +127,15 @@ struct GoogleOAuthTests {
         #expect(!GoogleOAuthConfig(clientID: "a", clientSecret: " ").isConfigured)
         #expect(!GoogleOAuthConfig(clientID: "", clientSecret: "b").isConfigured)
     }
+
+    @Test func parsesDownloadedDesktopClientJSON() {
+        let valid = Data(#"{"installed":{"client_id":"654-abc.apps.googleusercontent.com","client_secret":"GOCSPX-123"}}"#.utf8)
+        #expect(GoogleOAuthConfig.parseClientJSON(valid) == GoogleOAuthConfig(
+            clientID: "654-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-123"
+        ))
+        let empty = Data(#"{"installed":{"client_id":"","client_secret":"GOCSPX-123"}}"#.utf8)
+        #expect(GoogleOAuthConfig.parseClientJSON(empty) == nil)
+        let webClient = Data(#"{"web":{"client_id":"a","client_secret":"b"}}"#.utf8)
+        #expect(GoogleOAuthConfig.parseClientJSON(webClient) == nil)
+    }
 }

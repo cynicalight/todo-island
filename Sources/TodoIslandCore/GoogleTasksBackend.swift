@@ -1,14 +1,12 @@
 import Foundation
 
 /// Google Tasks as a `TaskBackend`. Lists and tasks are fetched on every reload (the API has no
-/// change feed), so the store polls this; ordering stays local because the API has no order field
-/// the island could write.
+/// change feed), so the store polls this.
 @MainActor
 public final class GoogleTasksBackend: TaskBackend {
     public let kind = BackendKind.googleTasks
     public private(set) var lists: [TaskListSnapshot] = []
     public var notice: BackendNotice? { nil }
-    public var supportsPriorityOrder: Bool { false }
     public var onChange: (() -> Void)?
 
     private let client: GoogleTasksClient
@@ -63,10 +61,6 @@ public final class GoogleTasksBackend: TaskBackend {
         let dueString = due.map { GoogleDate.dueString(forLocalDay: $0, calendar: calendar) }
         _ = try await client.insert(listID: listID, GoogleTaskWrite(title: title, due: dueString))
     }
-
-    /// Google Tasks has no priority field; the store keeps the order locally instead.
-    public func applyOrder(_ assignments: [PriorityAssignment]) async throws {}
-
     // MARK: Mapping
 
     private func snapshot(_ task: GoogleTask, list: GoogleTaskList) -> TaskSnapshot? {

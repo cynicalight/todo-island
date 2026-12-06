@@ -56,15 +56,6 @@ struct TodoItem: Identifiable, Equatable, Sendable {
         if lp != rp { return lp < rp }
         return (lhs.created ?? .distantPast) < (rhs.created ?? .distantPast)
     }
-
-    /// Priority-first order for when the island drives the backend's order: unset (0) goes last,
-    /// ties fall back to the due-date/creation order.
-    static func orderedByPriority(_ lhs: TodoItem, _ rhs: TodoItem) -> Bool {
-        let lp = lhs.priority == 0 ? 10 : lhs.priority
-        let rp = rhs.priority == 0 ? 10 : rhs.priority
-        if lp != rp { return lp < rp }
-        return ordered(lhs, rhs)
-    }
 }
 
 struct TodoSection: Equatable {

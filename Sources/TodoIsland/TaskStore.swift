@@ -12,7 +12,6 @@ final class TaskStore {
         static let scope = "taskSource.scope"
         static func excluded(_ kind: BackendKind) -> String { "taskSource.excluded.\(kind.rawValue)" }
         static func order(_ kind: BackendKind) -> String { "taskSource.order.\(kind.rawValue)" }
-        static func syncOrder(_ kind: BackendKind) -> String { "taskSource.syncOrder.\(kind.rawValue)" }
     }
 
     /// One refresh per minute: Google Tasks has no change feed, and EventKit also changes behind us.
@@ -20,8 +19,6 @@ final class TaskStore {
 
     let backend: any TaskBackend
     var kind: BackendKind { backend.kind }
-    /// The backend writes the order itself (Reminders' priority), so the local list isn't used.
-    var canSyncOrder: Bool { backend.supportsPriorityOrder }
 
     /// Grouped by section when `sectionTags` is set: items of one section are contiguous, in section order.
     private(set) var items: [TodoItem] = []
@@ -53,15 +50,6 @@ final class TaskStore {
         return result
     }
 
-    /// Writes the drag order into the backend's own order where it has one.
-    var syncsOrderToPriority: Bool {
-        didSet {
-            guard syncsOrderToPriority != oldValue else { return }
-            UserDefaults.standard.set(syncsOrderToPriority, forKey: Keys.syncOrder(kind))
-            Task { await reload() }
-        }
-    }
-
     /// Drag-to-reorder result; IDs not in it fall back to `TodoItem.ordered` after the ordered ones.
     @ObservationIgnored private var manualOrder: [String] {
         didSet { UserDefaults.standard.set(manualOrder, forKey: Keys.order(kind)) }
@@ -91,13 +79,9 @@ final class TaskStore {
         self.backend = backend
         let defaults = UserDefaults.standard
         manualOrder = defaults.stringArray(forKey: Keys.order(backend.kind)) ?? []
-        syncsOrderToPriority = defaults.object(forKey: Keys.syncOrder(backend.kind)) as? Bool
-            ?? backend.supportsPriorityOrder
         excludedListIDs = Set(defaults.stringArray(forKey: Keys.excluded(backend.kind)) ?? [])
         scope = defaults.string(forKey: Keys.scope).flatMap(TaskScope.init(rawValue:)) ?? .all
     }
-
-    private var syncsOrder: Bool { syncsOrderToPriority && canSyncOrder }
 
     // MARK: Lifecycle
 
@@ -161,10 +145,7 @@ final class TaskStore {
         let filtered = fetch.tasks
             .filter { !$0.title.isEmpty && scope.includes($0, now: now) }
             .map { TodoItem($0, color: colors[$0.listID] ?? .gray) }
-        // With the backend carrying the order, the local list would fight it.
-        let sorted = syncsOrder
-            ? filtered.sorted(by: TodoItem.orderedByPriority)
-            : ManualOrder.apply(manualOrder, to: filtered.sorted(by: TodoItem.ordered), id: \.id)
+        let sorted = ManualOrder.apply(manualOrder, to: filtered.sorted(by: TodoItem.ordered), id: \.id)
         let grouped = TagSections.group(sorted, sections: sectionTags, tags: \.tags).flatMap { $0 }
         if grouped != items { items = grouped }
     }
@@ -251,22 +232,14 @@ final class TaskStore {
         persistMove(id: id, notes: notesEdit)
     }
 
-    /// Saves the moved item's notes and the new order — every visible rank as its priority (1…9)
-    /// when the backend carries the order, otherwise the local list.
+    /// Saves the local drag order immediately; only crosses the network when section `#tag` notes changed.
     private func persistMove(id: String, notes: String?) {
-        let ordered = items
+        manualOrder = ManualOrder.merge(visible: items.map(\.id), into: manualOrder)
+        onChange?()
+        guard let notes else { return }
         Task {
             do {
-                if let notes { try await backend.edit(id: id, title: nil, notes: notes) }
-                if syncsOrder {
-                    let assignments = zip(ordered.map(\.id), OrderPriority.priorities(ordered.count)).map {
-                        PriorityAssignment(id: $0.0, priority: $0.1)
-                    }
-                    try await backend.applyOrder(assignments)
-                    if !manualOrder.isEmpty { manualOrder = [] }
-                } else {
-                    manualOrder = ManualOrder.merge(visible: ordered.map(\.id), into: manualOrder)
-                }
+                try await backend.edit(id: id, title: nil, notes: notes)
                 lastError = nil
             } catch {
                 lastError = error.localizedDescription

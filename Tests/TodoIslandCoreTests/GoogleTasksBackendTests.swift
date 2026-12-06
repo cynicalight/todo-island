@@ -172,13 +172,8 @@ struct GoogleTasksBackendTests {
         #expect(transport.requests.isEmpty)
     }
 
-    @Test func orderIsNotPersistedRemotely() async throws {
-        let transport = FakeTransport()
-        let backend = makeBackend(transport)
-        try await backend.applyOrder([PriorityAssignment(id: "L1:T1", priority: 1)])
-
-        #expect(transport.requests.isEmpty)
-        #expect(!backend.supportsPriorityOrder)
+    @Test func exposesExpectedBackendMetadata() {
+        let backend = makeBackend(FakeTransport())
         #expect(backend.notice == nil)
         #expect(backend.kind == .googleTasks)
     }

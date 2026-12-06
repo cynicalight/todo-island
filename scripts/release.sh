@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build build/TodoIsland-<version>.dmg (app + Applications shortcut, app icon as volume icon) and
 # build/appcast.xml, the Sparkle feed that points at it.
-# Requires the "TodoIsland Release" signing certificate and the Sparkle EdDSA private key
+# Requires the "TodoIsland Release" signing certificate, Resources/google-oauth.json, and the Sparkle EdDSA private key
 # (created by Sparkle's generate_keys) in the login keychain.
 # Usage: scripts/release.sh
 #   then publish both files: gh release create v<version> build/TodoIsland-<version>.dmg build/appcast.xml
@@ -11,6 +11,10 @@ cd "$(dirname "$0")/.."
 
 if ! security find-identity -p codesigning 2>/dev/null | grep -q '"TodoIsland Release"'; then
     echo "error: \"TodoIsland Release\" certificate not found; releases must keep the same signature" >&2
+    exit 1
+fi
+if [[ ! -f Resources/google-oauth.json ]]; then
+    echo "error: Resources/google-oauth.json not found; releases must bundle the Google OAuth client" >&2
     exit 1
 fi
 

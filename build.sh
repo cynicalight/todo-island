@@ -13,6 +13,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Framewor
 cp "$PRODUCTS/TodoIsland" "$APP/Contents/MacOS/TodoIsland"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+if [[ -f Resources/google-oauth.json ]]; then
+    cp Resources/google-oauth.json "$APP/Contents/Resources/google-oauth.json"
+fi
 # ditto keeps the framework's Versions symlinks.
 ditto "$PRODUCTS/Sparkle.framework" "$SPARKLE"
 # The XPC services are only needed by sandboxed apps.

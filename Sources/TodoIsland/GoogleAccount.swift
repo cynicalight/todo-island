@@ -40,12 +40,18 @@ final class GoogleAccount: AccessTokenSource {
     private(set) var isConnecting = false
     private(set) var error: String?
 
+    let hasBuiltInCredentials: Bool
+
+    private let builtInConfig: GoogleOAuthConfig?
     private var accessTokenValue: String?
     private var accessTokenExpiry: Date?
     private var refreshTokenValue: String?
     @ObservationIgnored private let transport = URLSessionTransport()
 
     init() {
+        let bundled = Self.loadBundledConfig()
+        builtInConfig = bundled
+        hasBuiltInCredentials = bundled != nil
         clientID = UserDefaults.standard.string(forKey: Keys.clientID) ?? ""
         clientSecret = UserDefaults.standard.string(forKey: Keys.clientSecret) ?? ""
         let stored = Keychain.load(service: Self.keychainService, account: Self.keychainAccount)
@@ -53,7 +59,17 @@ final class GoogleAccount: AccessTokenSource {
         isConnected = stored != nil
     }
 
-    var config: GoogleOAuthConfig { GoogleOAuthConfig(clientID: clientID, clientSecret: clientSecret) }
+    var config: GoogleOAuthConfig {
+        let custom = GoogleOAuthConfig(clientID: clientID, clientSecret: clientSecret)
+        return custom.isConfigured ? custom : (builtInConfig ?? custom)
+    }
+
+    private static func loadBundledConfig() -> GoogleOAuthConfig? {
+        let url = Bundle.main.url(forResource: "google-oauth", withExtension: "json")
+            ?? URL(fileURLWithPath: "Resources/google-oauth.json")
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return GoogleOAuthConfig.parseClientJSON(data)
+    }
 
     // MARK: AccessTokenSource
 
@@ -120,7 +136,8 @@ final class GoogleAccount: AccessTokenSource {
             let response = try await transport.send(GoogleOAuth.tokenRequest(body: body))
             guard (200..<300).contains(response.status),
                   let token = try? JSONDecoder().decode(GoogleTokenResponse.self, from: response.body) else {
-                error = "换取访问令牌失败"
+                let detail = Self.oauthErrorDetail(from: response.body)
+                error = detail.map { "换取访问令牌失败：\($0)" } ?? "换取访问令牌失败"
                 return
             }
             adopt(token)
@@ -150,6 +167,19 @@ final class GoogleAccount: AccessTokenSource {
     private func storeRefreshToken(_ token: String) {
         refreshTokenValue = token
         Keychain.save(token, service: Self.keychainService, account: Self.keychainAccount)
+    }
+
+    private static func oauthErrorDetail(from data: Data) -> String? {
+        struct Body: Decodable {
+            let error: String?
+            let errorDescription: String?
+            private enum CodingKeys: String, CodingKey {
+                case error
+                case errorDescription = "error_description"
+            }
+        }
+        guard let body = try? JSONDecoder().decode(Body.self, from: data) else { return nil }
+        return body.errorDescription ?? body.error
     }
 }
 
