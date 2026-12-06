@@ -127,7 +127,8 @@ struct GoogleTasksBackendTests {
         _ = try await backend.fetch(excluding: [], needsLabels: true)
         let due = Calendar.shanghai.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 9))!
 
-        try await backend.add(title: "新任务", due: due)
+        let id = try await backend.add(title: "新任务", due: due)
+        #expect(id == "L1:T9")
 
         let request = transport.requests.last!
         #expect(request.method == "POST")

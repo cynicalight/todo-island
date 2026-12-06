@@ -155,7 +155,15 @@ final class AppState {
     private func startTasks() {
         let tasks = tasks
         let onChange: () -> Void = { [weak self] in self?.rematch() }
+        tasks.onIDChange = { [weak self] old, new in self?.replaceID(old, with: new) }
         Task { await tasks.start(onChange: onChange) }
+    }
+
+    /// A just-added item got its backend ID; nil means the add failed and its row is gone.
+    private func replaceID(_ old: String, with new: String?) {
+        if pinnedID == old { pinnedID = new }
+        guard editingID == old else { return }
+        if let new { editingID = new } else { cancelEditing() }
     }
 
     private static func makeStore(_ kind: BackendKind, google: GoogleAccount) -> TaskStore {

@@ -301,14 +301,14 @@ private struct TaskRowsView: View {
                             EmptySectionSlot(isTarget: isTarget)
                                 .frame(height: Self.emptyHeight)
                         }
-                        ForEach(section.range.map { ($0, items[$0]) }, id: \.1.id) { index, item in
+                        ForEach(section.range.map { ($0, items[$0]) }, id: \.1.rowID) { index, item in
                             row(item, index: index, showsList: showsList, source: source, target: target)
                         }
                     }
                 }
                 // Completed rows collapse and added rows slide in. In-section drops commit in a
                 // transaction with animations disabled, which this doesn't override.
-                .animation(reduceMotion ? nil : IslandAnimation.reorder, value: items.map(\.id))
+                .animation(reduceMotion ? nil : IslandAnimation.reorder, value: items.map(\.rowID))
                 .overlay(alignment: .topLeading) {
                     if let lineY {
                         Capsule()

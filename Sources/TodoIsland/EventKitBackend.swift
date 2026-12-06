@@ -71,13 +71,10 @@ final class EventKitBackend: TaskBackend {
         try save(reminder)
     }
 
-    func add(title: String, due: Date?) async throws {
-        let visible = store.calendars(for: .reminder).filter { !lastExcluded.contains($0.calendarIdentifier) }
-        // Save into a list the island shows, or the new reminder would vanish right away.
-        let defaultCalendar = store.defaultCalendarForNewReminders()
-        guard let calendar = visible.first(where: { $0.calendarIdentifier == defaultCalendar?.calendarIdentifier })
-            ?? visible.first(where: \.allowsContentModifications)
-        else { throw TaskBackendError.noTaskList }
+    var newTaskListID: String? { newTaskCalendar()?.calendarIdentifier }
+
+    func add(title: String, due: Date?) async throws -> String {
+        guard let calendar = newTaskCalendar() else { throw TaskBackendError.noTaskList }
         let reminder = EKReminder(eventStore: store)
         reminder.title = title
         reminder.calendar = calendar
@@ -86,6 +83,15 @@ final class EventKitBackend: TaskBackend {
             reminder.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day], from: due)
         }
         try save(reminder)
+        return reminder.calendarItemIdentifier
+    }
+
+    /// A list the island shows, or the new reminder would vanish right away.
+    private func newTaskCalendar() -> EKCalendar? {
+        let visible = store.calendars(for: .reminder).filter { !lastExcluded.contains($0.calendarIdentifier) }
+        let defaultCalendar = store.defaultCalendarForNewReminders()
+        return visible.first(where: { $0.calendarIdentifier == defaultCalendar?.calendarIdentifier })
+            ?? visible.first(where: \.allowsContentModifications)
     }
 
     private func save(_ reminder: EKReminder) throws {

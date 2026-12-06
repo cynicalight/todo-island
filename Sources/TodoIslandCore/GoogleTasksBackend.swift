@@ -56,10 +56,14 @@ public final class GoogleTasksBackend: TaskBackend {
         _ = try await client.patch(listID: ref.listID, taskID: ref.taskID, GoogleTaskWrite(title: title, notes: notes))
     }
 
-    public func add(title: String, due: Date?) async throws {
-        guard let listID = visibleListIDs.first ?? lists.first?.id else { throw TaskBackendError.noTaskList }
+    public var newTaskListID: String? { visibleListIDs.first ?? lists.first?.id }
+
+    @discardableResult
+    public func add(title: String, due: Date?) async throws -> String {
+        guard let listID = newTaskListID else { throw TaskBackendError.noTaskList }
         let dueString = due.map { GoogleDate.dueString(forLocalDay: $0, calendar: calendar) }
-        _ = try await client.insert(listID: listID, GoogleTaskWrite(title: title, due: dueString))
+        let task = try await client.insert(listID: listID, GoogleTaskWrite(title: title, due: dueString))
+        return GoogleTaskRef.id(listID: listID, taskID: task.id)
     }
     // MARK: Mapping
 

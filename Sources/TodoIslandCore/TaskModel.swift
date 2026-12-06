@@ -156,7 +156,10 @@ public protocol TaskBackend: AnyObject {
     func complete(id: String) async throws
     /// Fields left nil are not touched; an empty `notes` clears the notes.
     func edit(id: String, title: String?, notes: String?) async throws
-    func add(title: String, due: Date?) async throws
+    /// The list `add` saves into; nil when there is none. Lets the store draw the new row before the save.
+    var newTaskListID: String? { get }
+    /// Returns the new task's ID.
+    func add(title: String, due: Date?) async throws -> String
 }
 
 public enum TaskBackendError: LocalizedError, Equatable {

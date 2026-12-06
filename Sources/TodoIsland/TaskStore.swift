@@ -73,7 +73,13 @@ final class TaskStore {
     }
 
     @ObservationIgnored private var onChange: (() -> Void)?
+    /// Placeholder ID → backend ID (nil: the add failed), so state holding the ID can follow it.
+    @ObservationIgnored var onIDChange: ((String, String?) -> Void)?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    /// Adds still saving: placeholder ID → the save, which yields the backend ID (nil on failure).
+    @ObservationIgnored private var pendingAdds: [String: Task<String?, Never>] = [:]
+    /// Backend ID → the placeholder ID its row was first drawn under (see `TodoItem.rowID`).
+    @ObservationIgnored private var rowIDs: [String: String] = [:]
 
     init(backend: any TaskBackend) {
         self.backend = backend
@@ -142,12 +148,24 @@ final class TaskStore {
         if updatedLists != lists { lists = updatedLists }
 
         let now = Date.now
-        let filtered = fetch.tasks
+        var fetched = fetch.tasks
             .filter { !$0.title.isEmpty && scope.includes($0, now: now) }
             .map { TodoItem($0, color: colors[$0.listID] ?? .gray) }
-        let sorted = ManualOrder.apply(manualOrder, to: filtered.sorted(by: TodoItem.ordered), id: \.id)
-        let grouped = TagSections.group(sorted, sections: sectionTags, tags: \.tags).flatMap { $0 }
-        if grouped != items { items = grouped }
+        if !rowIDs.isEmpty {
+            for index in fetched.indices {
+                if let rowID = rowIDs[fetched[index].id] { fetched[index].rowID = rowID }
+            }
+        }
+        // Rows still saving aren't in any fetch yet.
+        let pending = pendingAdds.isEmpty ? [] : items.filter { pendingAdds[$0.id] != nil }
+        let arranged = arranged(fetched + pending)
+        if arranged != items { items = arranged }
+    }
+
+    /// Sort order, then the drag order, then grouped by section.
+    private func arranged(_ items: [TodoItem]) -> [TodoItem] {
+        let sorted = ManualOrder.apply(manualOrder, to: items.sorted(by: TodoItem.ordered), id: \.id)
+        return TagSections.group(sorted, sections: sectionTags, tags: \.tags).flatMap { $0 }
     }
 
     // MARK: Writing
@@ -155,16 +173,9 @@ final class TaskStore {
     func complete(_ item: TodoItem) {
         items.removeAll { $0.id == item.id }
         manualOrder.removeAll { $0 == item.id }
+        rowIDs[item.id] = nil
         onChange?()
-        Task {
-            do {
-                try await backend.complete(id: item.id)
-                lastError = nil
-            } catch {
-                lastError = error.localizedDescription
-            }
-            await reload()
-        }
+        write(item.id) { try await self.backend.complete(id: $0) }
     }
 
     /// Saves an inline edit of the title and the notes body (the notes minus the section marker,
@@ -189,15 +200,7 @@ final class TaskStore {
         items[index] = edited
         onChange?()
 
-        Task {
-            do {
-                try await backend.edit(id: id, title: newTitle, notes: newNotes)
-                lastError = nil
-            } catch {
-                lastError = error.localizedDescription
-            }
-            await reload()
-        }
+        write(id) { try await self.backend.edit(id: $0, title: newTitle, notes: newNotes) }
     }
 
     /// Moves `id` to `position` among section `sectionIndex`'s items (counted after the move) and
@@ -237,25 +240,70 @@ final class TaskStore {
         manualOrder = ManualOrder.merge(visible: items.map(\.id), into: manualOrder)
         onChange?()
         guard let notes else { return }
-        Task {
-            do {
-                try await backend.edit(id: id, title: nil, notes: notes)
-                lastError = nil
-            } catch {
-                lastError = error.localizedDescription
-            }
-            await reload()
-        }
+        write(id) { try await self.backend.edit(id: $0, title: nil, notes: notes) }
     }
 
+    /// Draws the new row at once; the backend save (a network round trip for Google Tasks) runs behind it.
     func add(title: String) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, access == .granted else { return }
+        guard let listID = backend.newTaskListID else {
+            lastError = TaskBackendError.noTaskList.localizedDescription
+            return
+        }
         // Adds inside the Today / Scheduled scopes are dated today so they stay visible.
         let due = scope == .all ? nil : Calendar.current.startOfDay(for: .now)
-        Task {
+        let list = lists.first { $0.id == listID }
+        let pendingID = "pending:\(UUID().uuidString)"
+        let snapshot = TaskSnapshot(
+            id: pendingID, title: trimmed, due: due, listID: listID, listTitle: list?.title ?? "", created: .now
+        )
+        items = arranged(items + [TodoItem(snapshot, color: list?.color ?? .gray)])
+        onChange?()
+
+        let save = Task { () -> String? in
             do {
-                try await backend.add(title: trimmed, due: due)
+                let id = try await backend.add(title: trimmed, due: due)
+                lastError = nil
+                return id
+            } catch {
+                lastError = error.localizedDescription
+                return nil
+            }
+        }
+        pendingAdds[pendingID] = save
+        Task {
+            let id = await save.value
+            pendingAdds[pendingID] = nil
+            if resolve(pendingID, as: id) { await reload() }
+        }
+    }
+
+    /// Swaps a placeholder for its backend ID, or drops it when the save failed. False when there is
+    /// nothing to refresh: the save failed, or the row was completed meanwhile (that write reloads).
+    private func resolve(_ pendingID: String, as id: String?) -> Bool {
+        guard let index = items.firstIndex(where: { $0.id == pendingID }) else { return false }
+        // A fetch can already have brought the saved task in.
+        if let id, !items.contains(where: { $0.id == id }) {
+            items[index].id = id
+            rowIDs[id] = pendingID
+            if let order = manualOrder.firstIndex(of: pendingID) { manualOrder[order] = id }
+        } else {
+            items.remove(at: index)
+            manualOrder.removeAll { $0 == pendingID }
+        }
+        onIDChange?(pendingID, id)
+        onChange?()
+        return id != nil
+    }
+
+    /// Runs a backend write once `id` has a backend ID (right away, or after its add saves), then reloads.
+    private func write(_ id: String, _ body: @escaping (String) async throws -> Void) {
+        let save = pendingAdds[id]
+        Task {
+            guard let target = save == nil ? id : await save?.value else { return }
+            do {
+                try await body(target)
                 lastError = nil
             } catch {
                 lastError = error.localizedDescription

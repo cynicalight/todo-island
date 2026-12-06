@@ -5,6 +5,9 @@ import TodoIslandCore
 /// A task as the island draws it: a backend snapshot plus the color of its list.
 struct TodoItem: Identifiable, Equatable, Sendable {
     var id: String
+    /// SwiftUI row identity: the placeholder ID an added item was first drawn under, so the row
+    /// doesn't re-animate when the backend ID arrives; `id` otherwise.
+    var rowID: String
     var title: String
     var notes: String?
     var due: Date?
@@ -31,6 +34,7 @@ struct TodoItem: Identifiable, Equatable, Sendable {
 
     init(_ snapshot: TaskSnapshot, color: Color) {
         id = snapshot.id
+        rowID = snapshot.id
         title = snapshot.title
         notes = snapshot.notes
         due = snapshot.due
