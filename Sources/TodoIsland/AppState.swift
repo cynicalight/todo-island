@@ -25,6 +25,7 @@ final class AppState {
         static let displayID = "displayID"
         static let ocrInterval = "ocrInterval"
         static let taskSource = "taskSourceKind"
+        static let islandOffset = "islandOffset"
     }
 
     static let ocrIntervals: [TimeInterval] = [1, 2, 5, 10, 30]
@@ -76,6 +77,18 @@ final class AppState {
         }
     }
 
+    /// Horizontal offset of the island from the screen's center, set by dragging its bar.
+    var islandOffset: CGFloat {
+        didSet {
+            guard islandOffset != oldValue else { return }
+            UserDefaults.standard.set(Double(islandOffset), forKey: Keys.islandOffset)
+            onDisplayChange?()
+        }
+    }
+
+    /// True while the bar is dragged and through the release click, so it neither toggles nor opens settings.
+    @ObservationIgnored var isDraggingIsland = false
+
     var ocrInterval: TimeInterval {
         didSet {
             UserDefaults.standard.set(ocrInterval, forKey: Keys.ocrInterval)
@@ -116,6 +129,7 @@ final class AppState {
             .flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .default
         expandTrigger = defaults.string(forKey: Keys.expandTrigger).flatMap(ExpandTrigger.init(rawValue:)) ?? .hover
         displayID = defaults.string(forKey: Keys.displayID)
+        islandOffset = CGFloat(defaults.double(forKey: Keys.islandOffset))
         ocrInterval = defaults.object(forKey: Keys.ocrInterval) as? Double ?? 1
         monitor = ActivityMonitor(mode: mode) { [weak self] activity in
             self?.update(activity: activity)

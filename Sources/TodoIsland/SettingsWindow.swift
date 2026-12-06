@@ -192,6 +192,17 @@ private struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            CardDivider()
+
+            SettingsRow("水平位置") {
+                HStack(spacing: 8) {
+                    Text(state.islandOffset == 0 ? "居中（拖动小岛顶栏可左右移动）" : "已偏移 \(Int(state.islandOffset)) pt")
+                        .foregroundStyle(.secondary)
+                    Button("居中") { state.islandOffset = 0 }
+                        .disabled(state.islandOffset == 0)
+                }
+            }
+
             Section {
                 Toggle("自动检查更新", isOn: $updater.automaticallyChecks)
                 Button("检查更新…", action: updater.checkForUpdates)

@@ -104,7 +104,9 @@ private struct CollapsedBar: View {
 
     @ViewBuilder private var trailing: some View {
         if state.isExpanded {
-            Button(action: state.openSettings) {
+            Button {
+                if !state.isDraggingIsland { state.openSettings() }
+            } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(IslandStyle.secondary)

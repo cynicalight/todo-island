@@ -46,6 +46,10 @@ final class IslandController {
     private static let hoverCloseDelay: TimeInterval = 0.35
     /// Extra panel height so the open spring's overshoot isn't clipped.
     private static let overshootSlack: CGFloat = 12
+    /// Pointer travel before a press on the bar becomes a drag instead of a click.
+    private static let dragThreshold: CGFloat = 5
+    /// A drop this close to the screen's center snaps back onto the notch.
+    private static let centerSnap: CGFloat = 12
 
     private let state: AppState
     private var panel: KeyablePanel!
@@ -57,6 +61,8 @@ final class IslandController {
     /// Hover-opened islands close when the pointer leaves; any click inside makes them stay.
     private var openedByHover = false
     private var monitors: [Any] = []
+    /// Pointer x and island offset when the bar was pressed; nil when no press is tracked.
+    private var dragStart: (mouseX: CGFloat, offset: CGFloat)?
 
     init(state: AppState) {
         self.state = state
@@ -81,7 +87,10 @@ final class IslandController {
 
         let host = IslandHostingView(rootView: IslandView(
             state: state,
-            onToggle: { [weak self] in self?.toggle() },
+            onToggle: { [weak self] in
+                guard let self, !self.state.isDraggingIsland else { return }
+                self.toggle()
+            },
             onHover: { [weak self] in self?.hoverChanged($0) },
             onHeightChange: { [weak self] in self?.islandHeightChanged($0) }
         ))
@@ -203,12 +212,58 @@ final class IslandController {
         let width = (expanded ? layout.expandedWidth : layout.collapsedWidth) + 2 * IslandLayout.shoulder
         let height = height ?? (expanded ? fittedHeight : layout.barHeight)
         let frame = NSRect(
-            x: screen.frame.midX - width / 2,
+            x: panelX(width: width, offset: state.islandOffset, on: screen),
             y: screen.frame.maxY - height,
             width: width,
             height: height
         )
         panel.setFrame(frame, display: true)
+    }
+
+    /// The panel's x for an island offset from the screen's center, keeping the island on screen.
+    /// The transparent shoulders may hang off the edges.
+    private func panelX(width: CGFloat, offset: CGFloat, on screen: NSScreen) -> CGFloat {
+        let x = screen.frame.midX - width / 2 + offset
+        return min(max(x, screen.frame.minX - IslandLayout.shoulder), screen.frame.maxX - width + IslandLayout.shoulder)
+    }
+
+    /// Dragging the bar slides the island along the top edge (as in CodeIsland). Only the bar starts a
+    /// drag, so the expanded content keeps its own drags (row reordering, text selection).
+    private func handleDrag(_ event: NSEvent) {
+        guard event.window === panel || dragStart != nil else { return }
+        switch event.type {
+        case .leftMouseDown:
+            let onBar = event.locationInWindow.y >= panel.frame.height - state.layout.barHeight
+            dragStart = onBar ? (NSEvent.mouseLocation.x, visibleOffset) : nil
+        case .leftMouseDragged:
+            guard let start = dragStart, let screen = Displays.screen(for: state.displayID) else { return }
+            let delta = NSEvent.mouseLocation.x - start.mouseX
+            if !state.isDraggingIsland {
+                guard abs(delta) > Self.dragThreshold else { return }
+                state.isDraggingIsland = true
+                // A hover-open firing mid-drag would resize the panel under the pointer.
+                hoverWork?.cancel()
+            }
+            panel.setFrameOrigin(NSPoint(
+                x: panelX(width: panel.frame.width, offset: start.offset + delta, on: screen),
+                y: panel.frame.minY
+            ))
+        case .leftMouseUp:
+            dragStart = nil
+            guard state.isDraggingIsland else { return }
+            let offset = visibleOffset
+            state.islandOffset = abs(offset) < Self.centerSnap ? 0 : offset.rounded()
+            // The release still reaches SwiftUI as a tap on the bar; clear the flag after it's handled.
+            DispatchQueue.main.async { [weak self] in self?.state.isDraggingIsland = false }
+        default:
+            break
+        }
+    }
+
+    /// The panel's offset from the screen's center as shown, which is the stored one clamped to the screen.
+    private var visibleOffset: CGFloat {
+        guard let screen = Displays.screen(for: state.displayID) else { return state.islandOffset }
+        return panel.frame.minX - (screen.frame.midX - panel.frame.width / 2)
     }
 
     private func installMonitors() {
@@ -221,6 +276,13 @@ final class IslandController {
             }
         }) {
             monitors.append(global)
+        }
+        if let drag = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp], handler: {
+            [weak self] event in
+            MainActor.assumeIsolated { self?.handleDrag(event) }
+            return event
+        }) {
+            monitors.append(drag)
         }
         // Esc cancels an inline edit first; otherwise it collapses while the panel is key.
         if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
