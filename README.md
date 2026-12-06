@@ -1,8 +1,12 @@
 # TodoIsland
 
-<img src="Resources/AppIcon.svg" width="128" alt="TodoIsland 图标">
+<p align="center">
+  <img src="assets/banner.png" width="100%" alt="TodoIsland 横版海报">
+</p>
 
-macOS 刘海（顶部栏）里的“当前在做什么”提醒岛。交互和外形参考 [CodeIsland](https://github.com/wxtsky/CodeIsland)（MIT）。
+**把你原本就在用的待办清单，直接搬上 macOS 刘海岛。**
+
+TodoIsland 是住在 macOS 顶部刘海里的“当前在做什么”提醒岛（交互与外形参考 [CodeIsland](https://github.com/wxtsky/CodeIsland)，MIT）。它**不另起炉灶、不单独维护一套封闭的待办数据**，而是直接复用你已经习惯的 **Apple 提醒事项（Reminders）** 或 **Google Tasks** —— 手机上用 Siri 随手记下的事、日常维护的多张列表，直接出现在屏幕顶端；在岛内勾选完成、新增条目、双击改标题和备注，都会原路同步回原生态。
 
 - **收起时**：刘海两侧显示当前任务和当前应用 / 窗口标题。
 - **展开**：默认鼠标悬停在小岛上就展开，移开自动收起；在岛内点一下（包括点进输入框）会让它保持展开，方便连续添加，点外面或按 Esc 收起。也可以按快捷键（默认 `F9`）或点击切换。展开后的高度随内容变化，最高为屏幕高度的 80%，超出部分可以滚动。展开后列出所选来源（Apple 提醒事项或 Google Tasks）里未完成的条目（行尾显示到期日，副标题显示备注；同时显示多个列表时还会标出列表名），按标签分区（默认 `#ongoing`、`#todo`，可在设置里改），可以勾选完成、新增、把某条设为“当前任务”（单击条目，或悬停时点行尾的 ◎）、双击某条就地编辑标题和备注（Tab 切换，回车或点到别处保存，Esc 取消）、上下拖动调整顺序（顺序由小岛在本机独立维护，可以拖到别的分区，包括空分区）。在“今天”或“已计划”范围下新增的条目会自动设为今天到期，否则会被范围过滤掉。
@@ -10,6 +14,30 @@ macOS 刘海（顶部栏）里的“当前在做什么”提醒岛。交互和�
   - **应用 + 窗口标题**：每秒读取前台应用和聚焦窗口标题（需“辅助功能”权限）。
   - **OCR**：按设定间隔截取前台窗口，用 Vision 识别中英文文字（需“屏幕录制”权限）。文字只留在内存，不写盘。
 - 识别结果和提醒标题做关键词匹配（中文按 NLTokenizer 分词，英文按整词），命中的提醒会自动显示为当前任务；手动设定的“当前任务”优先。
+
+## 界面预览
+
+### 整体界面概览
+
+悬停或按快捷键（默认 `F9`）从刘海自然展开，聚合所选列表与 `#ongoing` / `#todo` 分区，并与前台正在处理的工作自动呼应：
+
+<p align="center">
+  <img src="assets/app-overview.png" width="100%" alt="TodoIsland 整体应用与设置界面">
+</p>
+
+### 复用熟悉的生态：Apple 提醒事项 & Google Tasks
+
+无需迁移习惯——直接读取系统“提醒事项”（支持今天 / 已计划智能范围与原生列表颜色），或通过内置桌面端 OAuth 一键连接 Google Tasks，切换来源时各自保留列表开关与岛内排序：
+
+<p align="center">
+  <img src="assets/detail-sources.png" width="100%" alt="Apple 提醒事项与 Google Tasks 双生态支持">
+</p>
+
+### 局部交互细节
+
+| 收起态刘海锚点 & 前台活动识别 | 标签分区与双击就地编辑 |
+|---|---|
+| <img src="assets/detail-notch-bar.png" width="100%" alt="收起态刘海栏：自动感知与手动锁定"><br><br><img src="assets/detail-activity-match.png" width="100%" alt="前台窗口标题与 OCR 自动匹配当前任务"> | <img src="assets/detail-inline-edit.png" width="100%" alt="标签分区与双击行内编辑标题和备注"> |
 
 ## 安装
 
