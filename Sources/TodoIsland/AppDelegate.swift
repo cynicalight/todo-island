@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "FocusIsland")
+        statusItem.button?.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "TodoIsland")
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
@@ -43,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(NSMenuItem(title: "刷新提醒事项", action: #selector(reloadReminders), keyEquivalent: "r"))
         menu.addItem(NSMenuItem(title: "打开“提醒事项”", action: #selector(openReminders), keyEquivalent: ""))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "退出 FocusIsland", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "退出 TodoIsland", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         for item in menu.items where item.action != nil && item.action != #selector(NSApplication.terminate(_:)) {
             item.target = self
         }
@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func reloadReminders() {
-        Task { await state.reminders.reload() }
+        Task { await state.tasks.reload() }
     }
 
     @objc private func openReminders() {

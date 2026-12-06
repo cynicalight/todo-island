@@ -40,7 +40,7 @@ final class AppUpdater {
     }
 }
 
-/// FocusIsland is an agent app (LSUIElement) that is rarely active, so an alert from a scheduled
+/// TodoIsland is an agent app (LSUIElement) that is rarely active, so an alert from a scheduled
 /// check would open behind other windows. Activating the app first brings it to the front.
 private final class ForegroundUpdateAlerts: NSObject, SPUStandardUserDriverDelegate {
     var supportsGentleScheduledUpdateReminders: Bool { true }

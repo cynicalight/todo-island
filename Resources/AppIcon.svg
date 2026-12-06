@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- FocusIsland: the notch is a little creature watching over a tiny island; the sun is a done checkmark.
+  <!-- TodoIsland: the notch is a little creature watching over a tiny island; the sun is a done checkmark.
        Sketch style: fills are misregistered a few px from the ink lines, like a riso print. -->
   <defs>
     <clipPath id="card">

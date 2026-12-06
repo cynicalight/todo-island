@@ -1,7 +1,7 @@
 # Third-party notices
 
-`Sources/FocusIsland/NotchShape.swift` (NotchPanelShape, spring timings, blur-fade transition, MorphText) and the
-`KeyablePanel` / hosting-view setup in `Sources/FocusIsland/IslandController.swift` are adapted from
+`Sources/TodoIsland/NotchShape.swift` (NotchPanelShape, spring timings, blur-fade transition, MorphText) and the
+`KeyablePanel` / hosting-view setup in `Sources/TodoIsland/IslandController.swift` are adapted from
 [CodeIsland](https://github.com/wxtsky/CodeIsland).
 
 ```
@@ -30,7 +30,7 @@ SOFTWARE.
 
 ## Sparkle
 
-FocusIsland embeds [Sparkle](https://sparkle-project.org) (`Contents/Frameworks/Sparkle.framework`) for automatic updates.
+TodoIsland embeds [Sparkle](https://sparkle-project.org) (`Contents/Frameworks/Sparkle.framework`) for automatic updates.
 
 ```
 Copyright (c) 2006-2013 Andy Matuschak.

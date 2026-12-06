@@ -132,7 +132,7 @@ final class IslandController {
             panel.makeKeyAndOrderFront(nil)
         }
         withAnimation(IslandAnimation.open) { state.isExpanded = true }
-        Task { await state.reminders.reload() }
+        Task { await state.tasks.reload() }
     }
 
     func collapse() {

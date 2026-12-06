@@ -1,5 +1,5 @@
 import Testing
-@testable import FocusIslandCore
+@testable import TodoIslandCore
 
 struct OrderPriorityTests {
     @Test func ranksMapToOneUpToNine() {

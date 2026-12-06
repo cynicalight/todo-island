@@ -1,4 +1,4 @@
-import FocusIslandCore
+import TodoIslandCore
 import AppKit
 import SwiftUI
 
@@ -83,7 +83,7 @@ private struct CollapsedBar: View {
 
     @ViewBuilder private var leading: some View {
         if state.isExpanded {
-            Text("\(state.reminders.scope.title) · \(state.reminders.items.count) 项")
+            Text("\(state.tasks.scope.title) · \(state.tasks.items.count) 项")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(IslandStyle.primary)
                 .lineLimit(1)
@@ -97,7 +97,7 @@ private struct CollapsedBar: View {
         } else {
             HStack(spacing: 5) {
                 AppIcon(path: state.activity.bundlePath, size: 15)
-                MorphText(state.activity.isEmpty ? "FocusIsland" : state.activity.appName)
+                MorphText(state.activity.isEmpty ? "TodoIsland" : state.activity.appName)
             }
         }
     }
@@ -132,8 +132,8 @@ private struct ExpandedContent: View {
         VStack(alignment: .leading, spacing: 12) {
             ActivityCard(state: state)
             PermissionHints(state: state)
-            TodoList(state: state)
-            AddReminderField(state: state)
+            TaskRowsView(state: state)
+            AddTaskField(state: state)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -188,8 +188,19 @@ private struct PermissionHints: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if state.reminders.access == .denied {
-                hint("未获得“提醒事项”完全访问权限", pane: .reminders)
+            if state.tasks.access == .denied {
+                if state.tasks.kind == .reminders {
+                    hint("未获得“提醒事项”完全访问权限", pane: .reminders)
+                } else {
+                    Button {
+                        state.openSettings()
+                    } label: {
+                        Label("连接 Google Tasks 后才会显示任务", systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.yellow)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             if !state.accessibilityTrusted {
                 hint("授予“辅助功能”权限以读取窗口标题", pane: .accessibility)
@@ -202,7 +213,7 @@ private struct PermissionHints: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.yellow)
             }
-            if let error = state.reminders.lastError {
+            if let error = state.tasks.lastError {
                 Text(error).font(.system(size: 11)).foregroundStyle(.red)
             }
         }
@@ -220,7 +231,7 @@ private struct PermissionHints: View {
     }
 }
 
-private struct TodoList: View {
+private struct TaskRowsView: View {
     let state: AppState
     private static let rowHeight: CGFloat = 42
     /// The row being edited also holds a notes field of up to three lines.
@@ -251,16 +262,18 @@ private struct TodoList: View {
     }
 
     var body: some View {
-        let reminders = state.reminders
-        let items = reminders.items
-        if items.isEmpty && (reminders.sectionTags.isEmpty || reminders.access != .granted) {
-            Text(reminders.access == .granted ? "没有未完成的提醒事项" : "等待提醒事项授权…")
+        let tasks = state.tasks
+        let items = tasks.items
+        if items.isEmpty && (tasks.sectionTags.isEmpty || tasks.access != .granted) {
+            Text(tasks.access == .granted
+                ? "没有未完成的条目"
+                : (tasks.kind == .reminders ? "等待提醒事项授权…" : "未连接 Google Tasks"))
                 .font(.system(size: 12))
                 .foregroundStyle(IslandStyle.secondary)
                 .frame(maxWidth: .infinity, minHeight: 60)
         } else {
             // Empty sections stay visible so rows can be dragged into them.
-            let sections = reminders.sections
+            let sections = tasks.sections
             let editing = state.editingID.flatMap { id in items.firstIndex { $0.id == id } }
             let layout = Self.layout(sections, editing: editing)
             let source = drag.flatMap { drag in items.firstIndex { $0.id == drag.id } }
@@ -329,7 +342,7 @@ private struct TodoList: View {
         return TodoRow(
             item: item,
             // The section markers the island writes are shown as sections, not as notes.
-            notes: NoteTags.removing(state.reminders.sectionTags, from: item.notes),
+            notes: NoteTags.removing(state.tasks.sectionTags, from: item.notes),
             showsList: showsList,
             isPinned: state.pinnedID == item.id,
             isMatched: state.matchedID == item.id,
@@ -401,9 +414,9 @@ private struct TodoList: View {
                 drag = (id, value.translation.height)
             }
             .onEnded { _ in
-                let reminders = state.reminders
-                let sections = reminders.sections
-                guard let source = reminders.items.firstIndex(where: { $0.id == id }),
+                let tasks = state.tasks
+                let sections = tasks.sections
+                guard let source = tasks.items.firstIndex(where: { $0.id == id }),
                       let from = sections.firstIndex(where: { $0.range.contains(source) }),
                       // Rows can't be dragged while one is being edited, so no row is taller.
                       let drop = dropTarget(from: source, in: sections, layout: Self.layout(sections, editing: nil))
@@ -417,12 +430,12 @@ private struct TodoList: View {
                     var transaction = Transaction()
                     transaction.disablesAnimations = true
                     withTransaction(transaction) {
-                        reminders.move(id, toSection: drop.section, position: drop.position)
+                        tasks.move(id, toSection: drop.section, position: drop.position)
                         drag = nil
                     }
                 } else {
                     withAnimation(reduceMotion ? nil : IslandAnimation.reorder) {
-                        reminders.move(id, toSection: drop.section, position: drop.position)
+                        tasks.move(id, toSection: drop.section, position: drop.position)
                         drag = nil
                     }
                 }
@@ -687,7 +700,7 @@ private struct TodoRow: View {
     }
 }
 
-private struct AddReminderField: View {
+private struct AddTaskField: View {
     let state: AppState
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -697,7 +710,7 @@ private struct AddReminderField: View {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(focused ? IslandStyle.accent : IslandStyle.secondary)
-            TextField("新提醒", text: $text)
+            TextField("新任务", text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .foregroundStyle(IslandStyle.primary)
@@ -705,7 +718,7 @@ private struct AddReminderField: View {
                 .onSubmit {
                     state.add(title: text)
                     text = ""
-                    // Stay in the field so several reminders can be added in a row.
+                    // Stay in the field so several tasks can be added in a row.
                     focused = true
                 }
         }
@@ -714,7 +727,7 @@ private struct AddReminderField: View {
         .background(.white.opacity(focused ? 0.10 : 0.06), in: Capsule())
         .overlay(Capsule().strokeBorder(IslandStyle.accent.opacity(focused ? 0.5 : 0), lineWidth: 1))
         .animation(IslandAnimation.micro, value: focused)
-        .disabled(state.reminders.access != .granted)
+        .disabled(state.tasks.access != .granted)
     }
 }
 

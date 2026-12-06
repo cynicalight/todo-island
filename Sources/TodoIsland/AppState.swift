@@ -1,6 +1,6 @@
 import AppKit
-import FocusIslandCore
 import Observation
+import TodoIslandCore
 
 enum ExpandTrigger: String, CaseIterable {
     case hover
@@ -24,6 +24,7 @@ final class AppState {
         static let expandTrigger = "expandTrigger"
         static let displayID = "displayID"
         static let ocrInterval = "ocrInterval"
+        static let taskSource = "taskSourceKind"
     }
 
     static let ocrIntervals: [TimeInterval] = [1, 2, 5, 10, 30]
@@ -82,7 +83,18 @@ final class AppState {
         }
     }
 
-    let reminders = RemindersStore()
+    /// Where tasks come from. Switching rebuilds the store; each backend keeps its own settings.
+    var taskSource: BackendKind {
+        didSet {
+            guard taskSource != oldValue else { return }
+            UserDefaults.standard.set(taskSource.rawValue, forKey: Keys.taskSource)
+            rebuildTasks()
+        }
+    }
+
+    let google: GoogleAccount
+    private(set) var tasks: TaskStore
+
     @ObservationIgnored var onDisplayChange: (() -> Void)?
     /// Set by IslandController: typing into a row needs the panel to be key.
     @ObservationIgnored var onBeginEditing: () -> Void = {}
@@ -92,6 +104,12 @@ final class AppState {
 
     init() {
         let defaults = UserDefaults.standard
+        let google = GoogleAccount()
+        let source = defaults.string(forKey: Keys.taskSource).flatMap(BackendKind.init(rawValue:)) ?? .reminders
+        self.google = google
+        self.taskSource = source
+        self.tasks = Self.makeStore(source, google: google)
+
         pinnedID = defaults.string(forKey: Keys.pinned)
         mode = defaults.string(forKey: Keys.mode).flatMap(ActivityMonitor.Mode.init(rawValue:)) ?? .window
         shortcut = defaults.data(forKey: Keys.shortcut)
@@ -110,9 +128,29 @@ final class AppState {
         if mode == .ocr { Permissions.requestScreenCapture() }
         registerShortcut()
         monitor.start()
-        let reminders = reminders
+        startTasks()
+    }
+
+    /// Restarts the task store after the source or the Google account changed.
+    func rebuildTasks() {
+        tasks.stop()
+        tasks = Self.makeStore(taskSource, google: google)
+        startTasks()
+    }
+
+    private func startTasks() {
+        let tasks = tasks
         let onChange: () -> Void = { [weak self] in self?.rematch() }
-        Task { await reminders.start(onChange: onChange) }
+        Task { await tasks.start(onChange: onChange) }
+    }
+
+    private static func makeStore(_ kind: BackendKind, google: GoogleAccount) -> TaskStore {
+        switch kind {
+        case .reminders:
+            return TaskStore(backend: EventKitBackend())
+        case .googleTasks:
+            return TaskStore(backend: GoogleTasksBackend(tokens: google, transport: URLSessionTransport()))
+        }
     }
 
     // MARK: Shortcut
@@ -128,13 +166,25 @@ final class AppState {
 
     // MARK: Derived
 
-    var pinnedItem: TodoItem? { pinnedID.flatMap { id in reminders.items.first { $0.id == id } } }
-    var matchedItem: TodoItem? { matchedID.flatMap { id in reminders.items.first { $0.id == id } } }
+    var pinnedItem: TodoItem? { pinnedID.flatMap { id in tasks.items.first { $0.id == id } } }
+    var matchedItem: TodoItem? { matchedID.flatMap { id in tasks.items.first { $0.id == id } } }
     /// What the collapsed island calls "current task": an explicit pin wins over auto-matching.
     var focusItem: TodoItem? { pinnedItem ?? matchedItem }
 
     // MARK: Actions
 
+
+    func connectGoogle() async {
+        await google.connect()
+        guard google.isConnected else { return }
+        rebuildTasks()
+    }
+
+    func disconnectGoogle() {
+        google.disconnect()
+        guard taskSource == .googleTasks else { return }
+        rebuildTasks()
+    }
     /// Pinning makes the item the focus; its title goes to the clipboard so it can be pasted right away.
     func togglePin(_ item: TodoItem) {
         pinnedID = pinnedID == item.id ? nil : item.id
@@ -145,11 +195,11 @@ final class AppState {
 
     func complete(_ item: TodoItem) {
         if pinnedID == item.id { pinnedID = nil }
-        reminders.complete(item)
+        tasks.complete(item)
     }
 
     func add(title: String) {
-        reminders.add(title: title)
+        tasks.add(title: title)
     }
 
     // MARK: Inline edit
@@ -157,7 +207,7 @@ final class AppState {
     func beginEditing(_ item: TodoItem) {
         guard editingID != item.id else { return }
         editingText = item.title
-        editingNotes = NoteTags.removing(reminders.sectionTags, from: item.notes) ?? ""
+        editingNotes = NoteTags.removing(tasks.sectionTags, from: item.notes) ?? ""
         editingID = item.id
         onBeginEditing()
     }
@@ -166,7 +216,7 @@ final class AppState {
     func commitEditing() {
         guard let id = editingID else { return }
         editingID = nil
-        reminders.edit(id, title: editingText, notesBody: editingNotes)
+        tasks.edit(id, title: editingText, notesBody: editingNotes)
         editingText = ""
         editingNotes = ""
     }
@@ -191,9 +241,9 @@ final class AppState {
     }
 
     private func rematch() {
-        // The edited reminder may have been completed or deleted elsewhere.
-        if let editingID, !reminders.items.contains(where: { $0.id == editingID }) { cancelEditing() }
-        let candidates = reminders.items.map { ActivityMatcher.Candidate(id: $0.id, title: $0.title) }
+        // The edited item may have been completed or deleted elsewhere.
+        if let editingID, !tasks.items.contains(where: { $0.id == editingID }) { cancelEditing() }
+        let candidates = tasks.items.map { ActivityMatcher.Candidate(id: $0.id, title: $0.title) }
         let id = ActivityMatcher.bestMatch(context: activity.matchingContext, candidates: candidates)
         if id != matchedID { matchedID = id }
     }

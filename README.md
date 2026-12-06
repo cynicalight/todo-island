@@ -1,11 +1,11 @@
-# FocusIsland
+# TodoIsland
 
-<img src="Resources/AppIcon.svg" width="128" alt="FocusIsland 图标">
+<img src="Resources/AppIcon.svg" width="128" alt="TodoIsland 图标">
 
 macOS 刘海（顶部栏）里的“当前在做什么”提醒岛。交互和外形参考 [CodeIsland](https://github.com/wxtsky/CodeIsland)（MIT）。
 
 - **收起时**：刘海两侧显示当前任务和当前应用 / 窗口标题。
-- **展开**：默认鼠标悬停在小岛上就展开，移开自动收起；在岛内点一下（包括点进输入框）会让它保持展开，方便连续添加，点外面或按 Esc 收起。也可以按快捷键（默认 `F9`）或点击切换。展开后的高度随内容变化，最高为屏幕高度的 80%，超出部分可以滚动。展开后列出 Apple 提醒事项里未完成的条目（行尾显示到期日，副标题显示备注；同时显示多个列表时还会标出列表名），按标签分区（默认 `#ongoing`、`#todo`，可在设置里改），可以勾选完成、新增、把某条设为“当前任务”（单击条目，或悬停时点行尾的 ◎）、双击某条就地编辑标题和备注（Tab 切换，回车或点到别处保存，Esc 取消）、上下拖动调整顺序（可以拖到别的分区，包括空分区）。拖动顺序默认写进提醒的 priority（1…9），要让“提醒事项”显示同样的顺序，得把那边列表的排序切成“优先级”；可以在设置里关掉，改回只存本机。在“今天”或“已计划”范围下新增的提醒会自动设为今天到期，否则会被范围过滤掉。
+- **展开**：默认鼠标悬停在小岛上就展开，移开自动收起；在岛内点一下（包括点进输入框）会让它保持展开，方便连续添加，点外面或按 Esc 收起。也可以按快捷键（默认 `F9`）或点击切换。展开后的高度随内容变化，最高为屏幕高度的 80%，超出部分可以滚动。展开后列出所选来源（Apple 提醒事项或 Google Tasks）里未完成的条目（行尾显示到期日，副标题显示备注；同时显示多个列表时还会标出列表名），按标签分区（默认 `#ongoing`、`#todo`，可在设置里改），可以勾选完成、新增、把某条设为“当前任务”（单击条目，或悬停时点行尾的 ◎）、双击某条就地编辑标题和备注（Tab 切换，回车或点到别处保存，Esc 取消）、上下拖动调整顺序（可以拖到别的分区，包括空分区）。拖动顺序默认写进提醒的 priority（1…9），要让“提醒事项”显示同样的顺序，得把那边列表的排序切成“优先级”；可以在设置里关掉，改回只存本机。在“今天”或“已计划”范围下新增的提醒会自动设为今天到期，否则会被范围过滤掉。
 - **自动识别当前活动**，两种模式：
   - **应用 + 窗口标题**：每秒读取前台应用和聚焦窗口标题（需“辅助功能”权限）。
   - **OCR**：按设定间隔截取前台窗口，用 Vision 识别中英文文字（需“屏幕录制”权限）。文字只留在内存，不写盘。
@@ -13,12 +13,12 @@ macOS 刘海（顶部栏）里的“当前在做什么”提醒岛。交互和�
 
 ## 安装
 
-从 [Releases](https://github.com/cynicalight/focus-island/releases) 下载 `FocusIsland-<版本>.dmg`，打开后把 FocusIsland 拖进“应用程序”。支持 macOS 14+，Apple 芯片和 Intel 都能用。
+从 [Releases](https://github.com/cynicalight/todo-island/releases) 下载 `TodoIsland-<版本>.dmg`，打开后把 TodoIsland 拖进“应用程序”。支持 macOS 14+，Apple 芯片和 Intel 都能用。
 
 这个 app 用的是自签名证书，没有经过 Apple 公证，所以第一次打开会被系统拦下，提示“无法验证开发者”。放行方法二选一：
 
-- 打开“系统设置 → 隐私与安全性”，拉到底，点 FocusIsland 旁边的“仍要打开”。
-- 或者在终端运行：`xattr -dr com.apple.quarantine /Applications/FocusIsland.app`
+- 打开“系统设置 → 隐私与安全性”，拉到底，点 TodoIsland 旁边的“仍要打开”。
+- 或者在终端运行：`xattr -dr com.apple.quarantine /Applications/TodoIsland.app`
 
 放行只需要一次。之后的版本都用同一张证书签名，覆盖安装后，已经授予的“辅助功能”“屏幕录制”和“完全磁盘访问权限”都会保留。
 
@@ -31,24 +31,26 @@ macOS 刘海（顶部栏）里的“当前在做什么”提醒岛。交互和�
 需要 macOS 14+、Xcode / Swift 6 工具链。
 
 ```bash
-./build.sh --run      # 生成通用二进制的 build/FocusIsland.app 并启动
+./build.sh --run      # 生成通用二进制的 build/TodoIsland.app 并启动
 swift test            # 匹配逻辑的单元测试
-scripts/release.sh    # 生成 build/FocusIsland-<版本>.dmg 和 build/appcast.xml
+scripts/release.sh    # 生成 build/TodoIsland-<版本>.dmg 和 build/appcast.xml
 ```
 
-`build.sh` 按以下顺序选签名证书：`SIGN_IDENTITY` 环境变量 → 钥匙串里的 `FocusIsland Release` → `Apple Development` → ad-hoc。不用 ad-hoc 是因为 macOS 按签名证书记录权限，证书不变，重新构建后就不用重新授权。Sparkle.framework 会嵌进 `Contents/Frameworks` 并用同一张证书签名；自签名证书没有 Team ID，所以 app 带了 `com.apple.security.cs.disable-library-validation` 权限，否则 hardened runtime 不允许加载这个框架。
+`build.sh` 按以下顺序选签名证书：`SIGN_IDENTITY` 环境变量 → 钥匙串里的 `TodoIsland Release` → `Apple Development` → ad-hoc。不用 ad-hoc 是因为 macOS 按签名证书记录权限，证书不变，重新构建后就不用重新授权。Sparkle.framework 会嵌进 `Contents/Frameworks` 并用同一张证书签名；自签名证书没有 Team ID，所以 app 带了 `com.apple.security.cs.disable-library-validation` 权限，否则 hardened runtime 不允许加载这个框架。
 
-发布用的 `FocusIsland Release` 是一张自签名代码签名证书，私钥只存在维护者的登录钥匙串里。换了证书，所有用户升级后都要重新授予权限，所以 `scripts/release.sh` 找不到这张证书时会直接报错退出。
+发布用的 `TodoIsland Release` 是一张自签名代码签名证书，私钥只存在维护者的登录钥匙串里。换了证书，所有用户升级后都要重新授予权限，所以 `scripts/release.sh` 找不到这张证书时会直接报错退出。
+
+旧版本叫 FocusIsland，改名时连同 `CFBundleIdentifier`（`app.todoisland.TodoIsland`）和签名证书（`TodoIsland Release`）一起换了：macOS 按 bundle id + 签名证书记录 TCC 授权（提醒事项、完全磁盘访问、辅助功能、屏幕录制）和 `SMAppService` 登录项，换成新的就等于另一个 app。所以旧版不靠 Sparkle 升级 —— 删掉 `/Applications/FocusIsland.app`，装新的 TodoIsland，重新授权一次。
 
 ### 发版与自动更新
 
 1. 改 `Resources/Info.plist` 里的 `CFBundleShortVersionString` 和 `CFBundleVersion`（Sparkle 按 `CFBundleVersion` 比较新旧，必须递增）。
 2. 运行 `scripts/release.sh`，生成 dmg 和 `appcast.xml`。appcast 里带 dmg 的 EdDSA 签名，签名用的私钥由 Sparkle 的 `generate_keys` 生成，存在维护者的登录钥匙串里；对应公钥是 Info.plist 里的 `SUPublicEDKey`。私钥丢了，已安装的版本就再也收不到更新。
-3. 把两个文件都传到同一个 release：`gh release create v<版本> build/FocusIsland-<版本>.dmg build/appcast.xml`。已安装的 app 读取 `releases/latest/download/appcast.xml`，所以每个 release 都必须带上自己的 appcast，并且是 Latest。
+3. 把两个文件都传到同一个 release：`gh release create v<版本> build/TodoIsland-<版本>.dmg build/appcast.xml`。已安装的 app 读取 `releases/latest/download/appcast.xml`，所以每个 release 都必须带上自己的 appcast，并且是 Latest。
 
 ## 设置
 
-入口：展开小岛后右上角的齿轮、菜单栏图标 →“设置…”，或再次打开 FocusIsland.app（菜单栏图标被刘海挡住时用这个）。
+入口：展开小岛后右上角的齿轮、菜单栏图标 →“设置…”，或再次打开 TodoIsland.app（菜单栏图标被刘海挡住时用这个）。
 
 | 项目 | 说明 |
 |---|---|
@@ -57,11 +59,21 @@ scripts/release.sh    # 生成 build/FocusIsland-<版本>.dmg 和 build/appcast.
 | 开机自动启动 | `SMAppService` 登录项，注册的是当前这个 .app 的路径 |
 | 显示器 | 主屏幕（带菜单栏）或指定显示器；指定的显示器断开时暂用主屏幕 |
 | 识别方式 / OCR 间隔 | 应用 + 窗口标题，或 OCR（1/2/5/10/30 秒） |
+| 任务来源 | 提醒事项（默认）或 Google Tasks。切换后各自保存列表开关和顺序设置 |
 | 显示的提醒事项 | 范围：全部 / 今天（今天到期和已过期）/ 已计划（设了日期的），与“提醒事项”App 里的智能列表规则一致；再逐个开关普通列表，新建的列表默认显示 |
 | 顺序 | 默认把拖动后的名次写进提醒的 priority（1…9，第 9 条之后共用 9），岛内改为一律先按优先级排；想让“提醒事项”显示同样的顺序，需把那边列表的排序切成“优先级”，条目原有优先标记会被覆盖。关掉后顺序只存本机 |
-| 分区 | 逗号分隔的标签，默认 `ongoing, todo`，空分区也会显示。提醒归入第一个匹配的分区，没有匹配标签的归入最后一个；留空不分区。标签有两个来源：备注里写的 `#标签`（不需要额外权限），以及“提醒事项”里的真正标签。真正标签 EventKit 不提供，是从“提醒事项”的本地数据库只读读取的（私有格式，系统更新后可能失效），需要给 FocusIsland“完全磁盘访问权限”：读不到时，设置 → 分区里会出现“授予完全磁盘访问权限…”按钮，点它会打开该设置并在访达里选中 FocusIsland.app，拖进列表、打开开关后重启 FocusIsland。把条目拖到别的分区时，岛把备注第一行改成该分区的 `#标签`（拖到最后一个分区就去掉这行）；岛内显示和编辑备注时都隐藏这行，保存时它保持在第一行。带真正分区标签的提醒要在“提醒事项”里去掉标签才能换分区 |
+| 分区 | 逗号分隔的标签，默认 `ongoing, todo`，空分区也会显示。提醒归入第一个匹配的分区，没有匹配标签的归入最后一个；留空不分区。标签有两个来源：备注里写的 `#标签`（不需要额外权限），以及“提醒事项”里的真正标签。真正标签 EventKit 不提供，是从“提醒事项”的本地数据库只读读取的（私有格式，系统更新后可能失效），需要给 TodoIsland“完全磁盘访问权限”：读不到时，设置 → 分区里会出现“授予完全磁盘访问权限…”按钮，点它会打开该设置并在访达里选中 TodoIsland.app，拖进列表、打开开关后重启 TodoIsland。把条目拖到别的分区时，岛把备注第一行改成该分区的 `#标签`（拖到最后一个分区就去掉这行）；岛内显示和编辑备注时都隐藏这行，保存时它保持在第一行。带真正分区标签的提醒要在“提醒事项”里去掉标签才能换分区 |
 | 更新 | 自动检查更新开关（默认开，每天一次）和“检查更新…”按钮，显示当前版本 |
-| 退出 | “退出 FocusIsland”按钮；小岛展开或设置窗口在前台时也可以按 ⌘Q |
+| 退出 | “退出 TodoIsland”按钮；小岛展开或设置窗口在前台时也可以按 ⌘Q |
+
+### Google Tasks
+
+1. 在 [Google Cloud 控制台](https://console.cloud.google.com/) 建一个项目，启用 **Tasks API**。
+2. 配好 OAuth 同意屏幕（外部用户类型；自己用就把账号加进测试用户，不用提交审核）。
+3. 新建凭据 → OAuth 客户端 ID，类型选 **Desktop app**，把客户端 ID 和密钥填进设置 → 任务来源。
+4. 点“连接…”：浏览器里完成 Google 授权，回到岛里就是 Google Tasks 的未完成条目。刷新令牌存在钥匙串，“断开连接”会删掉它。
+
+和提醒事项的差别：Google Tasks 没有优先级、标签和列表颜色，所以拖动顺序只存本机，分区只认备注里的 `#标签`；到期日只有日期没有时间；列表颜色按列表 ID 固定生成；没有推送通知，岛每 60 秒拉一次。
 
 ## 图标
 
@@ -77,12 +89,23 @@ scripts/release.sh    # 生成 build/FocusIsland-<版本>.dmg 和 build/appcast.
 | `AppUpdater.swift` | Sparkle 自动更新、手动检查更新 |
 | `NotchShape.swift` | 刘海形状、弹簧动画、MorphText（改编自 CodeIsland） |
 | `ActivityMonitor.swift` / `ScreenOCR.swift` | 前台应用、窗口标题、OCR |
-| `RemindersStore.swift` | EventKit 读取 / 完成 / 新增 / 编辑提醒；按分区分组；拖动顺序写回优先级或本机列表，跨分区时改写备注第一行的 `#标签` |
+| `TaskStore.swift` | 与来源无关的列表状态：范围、分区、列表开关、排序；写入交给 backend |
+| `EventKitBackend.swift` | Apple 提醒事项：读取 / 完成 / 新增 / 编辑 / 写优先级 |
+| `GoogleAccount.swift` | OAuth：钥匙串里的刷新令牌、浏览器授权、令牌续期 |
 | `ReminderTags.swift` | 从“提醒事项”本地数据库只读读取标签 |
 | `HotKey.swift` | Carbon 全局快捷键 |
-| `FocusIslandCore/ActivityMatcher.swift` | 活动文本 ↔ 提醒标题匹配 |
-| `FocusIslandCore/ReminderTitle.swift` | 行内改标题的清洗规则（去首尾空白、空改动忽略） |
-| `FocusIslandCore/NoteTags.swift` | 备注里的 `#标签`：读取、固定写在第一行、编辑备注时保留 |
-| `FocusIslandCore/TagSections.swift` | 分区标签解析与归属规则 |
-| `FocusIslandCore/OrderPriority.swift` | 拖动名次 → priority(1…9) 的映射 |
-| `FocusIslandCore/ManualOrder.swift` | 拖动排序的合并规则 |
+| `TodoIslandCore/ActivityMatcher.swift` | 活动文本 ↔ 提醒标题匹配 |
+| `TodoIslandCore/ReminderTitle.swift` | 行内改标题的清洗规则（去首尾空白、空改动忽略） |
+| `TodoIslandCore/NoteTags.swift` | 备注里的 `#标签`：读取、固定写在第一行、编辑备注时保留 |
+| `TodoIslandCore/TagSections.swift` | 分区标签解析与归属规则 |
+| `TodoIslandCore/OrderPriority.swift` | 拖动名次 → priority(1…9) 的映射 |
+| `TodoIslandCore/ManualOrder.swift` | 拖动排序的合并规则 |
+| `TodoIslandCore/TaskModel.swift` | `TaskSnapshot` 与 `TaskBackend`：两种来源共用的数据结构和协议 |
+| `TodoIslandCore/GoogleTasksApi.swift` | Tasks v1 客户端：分页、401 续期、due 日期换算 |
+| `TodoIslandCore/GoogleTasksBackend.swift` | 把 Google 任务映射成 `TaskSnapshot` 并实现 `TaskBackend` |
+| `TodoIslandCore/GoogleOAuth.swift` | PKCE、授权 URL、令牌请求、回调解析 |
+| `TodoIslandCore/LoopbackServer.swift` | 127.0.0.1 上的 OAuth 回环回调服务器 |
+
+## 隐私政策
+
+见 [PRIVACY.md](https://github.com/cynicalight/todo-island/blob/main/PRIVACY.md)。
