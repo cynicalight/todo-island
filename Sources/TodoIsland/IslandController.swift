@@ -11,6 +11,17 @@ private final class KeyablePanel: NSPanel {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         KeyEquivalents.perform(event) || super.performKeyEquivalent(with: event)
     }
+    /// Shift-Return adds a line in any text field instead of submitting it.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown,
+           event.keyCode == 36 || event.keyCode == 76, // Return, keypad Enter
+           event.modifierFlags.intersection([.command, .shift, .option, .control]) == .shift,
+           let editor = firstResponder as? NSTextView, !editor.hasMarkedText() {
+            editor.insertNewlineIgnoringFieldEditor(nil)
+            return
+        }
+        super.sendEvent(event)
+    }
 }
 
 /// First click on a non-activating panel fires SwiftUI actions instead of only focusing it.

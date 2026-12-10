@@ -236,8 +236,8 @@ private struct PermissionHints: View {
 private struct TaskRowsView: View {
     let state: AppState
     private static let rowHeight: CGFloat = 42
-    /// The row being edited also holds a notes field of up to three lines.
-    private static let editRowHeight: CGFloat = 78
+    /// The row being edited also holds a title of up to two lines and a notes field of up to three.
+    private static let editRowHeight: CGFloat = 96
     private static let headerHeight: CGFloat = 26
     private static let emptyHeight: CGFloat = 30
 
@@ -355,6 +355,7 @@ private struct TaskRowsView: View {
             onComplete: { state.complete(item) },
             onPin: { state.togglePin(item) },
             onBeginEdit: { state.beginEditing(item) },
+            onDoubleClick: { state.editFromDoubleClick(item) },
             onCommitEdit: { state.commitEditing() }
         )
         .frame(height: state.editingID == item.id ? Self.editRowHeight : Self.rowHeight)
@@ -504,6 +505,8 @@ private struct TodoRow: View {
     let onComplete: () -> Void
     let onPin: () -> Void
     let onBeginEdit: () -> Void
+    /// Second click of a double-click: undo the first click's pin, then edit.
+    let onDoubleClick: () -> Void
     let onCommitEdit: () -> Void
 
     private enum Field { case title, notes }
@@ -583,14 +586,13 @@ private struct TodoRow: View {
 
     /// The first click pins at once instead of waiting out the double-click interval (a separate
     /// two-click gesture delays it, and a second click during that wait turned it into an edit).
-    /// The second click of a double-click undoes that pin change and starts the edit.
+    /// The second click of a double-click undoes that pin change (and its clipboard copy) and starts the edit.
     private func tapped() {
         switch NSApp.currentEvent?.clickCount ?? 1 {
         case 1:
             onPin()
         case 2:
-            onPin()
-            onBeginEdit()
+            onDoubleClick()
         default:
             break
         }
@@ -650,10 +652,11 @@ private struct TodoRow: View {
         .font(.system(size: 11, weight: .semibold))
     }
 
-    /// Title and notes fields. Return saves, Tab switches field, leaving both fields saves too.
+    /// Title and notes fields. Return saves, Shift-Return adds a line, Tab switches field, leaving both fields saves too.
     private var editor: some View {
         VStack(alignment: .leading, spacing: 3) {
-            TextField("提醒事项", text: text)
+            TextField("提醒事项", text: text, axis: .vertical)
+                .lineLimit(1...2)
                 .font(.system(size: 13, weight: .medium))
                 .focused($focus, equals: .title)
                 .task { focus = .title }
@@ -708,11 +711,12 @@ private struct AddTaskField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(focused ? IslandStyle.accent : IslandStyle.secondary)
-            TextField("新任务", text: $text)
+            TextField("新任务", text: $text, axis: .vertical)
+                .lineLimit(1...3)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .foregroundStyle(IslandStyle.primary)
@@ -726,11 +730,16 @@ private struct AddTaskField: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
-        .background(.white.opacity(focused ? 0.10 : 0.06), in: Capsule())
-        .overlay(Capsule().strokeBorder(IslandStyle.accent.opacity(focused ? 0.5 : 0), lineWidth: 1))
+        .background(.white.opacity(focused ? 0.10 : 0.06), in: fieldShape)
+        .overlay(fieldShape.strokeBorder(IslandStyle.accent.opacity(focused ? 0.5 : 0), lineWidth: 1))
         .animation(IslandAnimation.micro, value: focused)
         .disabled(state.tasks.access != .granted)
     }
+}
+
+private extension AddTaskField {
+    /// A pill on one line that stays rounded, not a stretched capsule, once Shift-Return adds lines.
+    var fieldShape: RoundedRectangle { RoundedRectangle(cornerRadius: 17, style: .continuous) }
 }
 
 // MARK: - Small pieces

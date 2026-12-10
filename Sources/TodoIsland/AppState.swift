@@ -111,6 +111,11 @@ final class AppState {
     @ObservationIgnored var onDisplayChange: (() -> Void)?
     /// Set by IslandController: typing into a row needs the panel to be key.
     @ObservationIgnored var onBeginEditing: () -> Void = {}
+    /// The last pin toggle, so a double-click can undo its first click: the pin before it, and the
+    /// pasteboard contents its title copy replaced (with the change count right after that copy).
+    @ObservationIgnored private var lastPinToggle: (
+        id: TodoItem.ID, pinnedBefore: TodoItem.ID?, pasteboard: (items: [NSPasteboardItem], changeCount: Int)?
+    )?
     /// Set by AppDelegate; the island's gear button calls it (the status item may be hidden by the notch).
     @ObservationIgnored var openSettings: () -> Void = {}
     @ObservationIgnored private var monitor: ActivityMonitor!
@@ -209,10 +214,35 @@ final class AppState {
     }
     /// Pinning makes the item the focus; its title goes to the clipboard so it can be pasted right away.
     func togglePin(_ item: TodoItem) {
+        let before = pinnedID
         pinnedID = pinnedID == item.id ? nil : item.id
+        lastPinToggle = (item.id, before, nil)
         guard pinnedID != nil else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(item.title, forType: .string)
+        let pasteboard = NSPasteboard.general
+        let saved = (pasteboard.pasteboardItems ?? []).map { old in
+            let copy = NSPasteboardItem()
+            for type in old.types {
+                if let data = old.data(forType: type) { copy.setData(data, forType: type) }
+            }
+            return copy
+        }
+        pasteboard.clearContents()
+        pasteboard.setString(item.title, forType: .string)
+        lastPinToggle?.pasteboard = (saved, pasteboard.changeCount)
+    }
+
+    /// The second click of a double-click: undoes the first click's pin toggle and its title copy, then edits.
+    func editFromDoubleClick(_ item: TodoItem) {
+        if let toggle = lastPinToggle, toggle.id == item.id {
+            pinnedID = toggle.pinnedBefore
+            // Restore only if nothing else wrote to the pasteboard since the pin copied the title.
+            if let saved = toggle.pasteboard, NSPasteboard.general.changeCount == saved.changeCount {
+                NSPasteboard.general.clearContents()
+                if !saved.items.isEmpty { NSPasteboard.general.writeObjects(saved.items) }
+            }
+        }
+        lastPinToggle = nil
+        beginEditing(item)
     }
 
     func complete(_ item: TodoItem) {
