@@ -43,15 +43,22 @@ public struct GoogleTaskWrite: Encodable, Equatable, Sendable {
     public var notes: String?
     public var status: String?
     public var due: String?
+    /// Sends an explicit `"due": null`, which is the only PATCH body that clears a due date; an
+    /// omitted field leaves it alone.
+    public var clearsDue: Bool
 
-    public init(title: String? = nil, notes: String? = nil, status: String? = nil, due: String? = nil) {
+    public init(
+        title: String? = nil, notes: String? = nil, status: String? = nil, due: String? = nil,
+        clearsDue: Bool = false
+    ) {
         self.title = title
         self.notes = notes
         self.status = status
         self.due = due
+        self.clearsDue = clearsDue
     }
 
-    public var isEmpty: Bool { title == nil && notes == nil && status == nil && due == nil }
+    public var isEmpty: Bool { title == nil && notes == nil && status == nil && due == nil && !clearsDue }
 
     private enum CodingKeys: String, CodingKey {
         case title, notes, status, due
@@ -62,7 +69,11 @@ public struct GoogleTaskWrite: Encodable, Equatable, Sendable {
         try container.encodeIfPresent(title, forKey: .title)
         try container.encodeIfPresent(notes, forKey: .notes)
         try container.encodeIfPresent(status, forKey: .status)
-        try container.encodeIfPresent(due, forKey: .due)
+        if clearsDue {
+            try container.encodeNil(forKey: .due)
+        } else {
+            try container.encodeIfPresent(due, forKey: .due)
+        }
     }
 }
 

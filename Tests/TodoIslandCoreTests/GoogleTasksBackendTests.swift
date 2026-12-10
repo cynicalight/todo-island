@@ -118,6 +118,38 @@ struct GoogleTasksBackendTests {
         #expect(transport.requests.count == before)
     }
 
+    @Test func setDuePatchesTheLocalDay() async throws {
+        let transport = FakeTransport([
+            FakeTransport.json(listJSON), FakeTransport.json(firstListJSON), FakeTransport.json(secondListJSON),
+            FakeTransport.json(#"{"id":"T1"}"#),
+        ])
+        let backend = makeBackend(transport)
+        _ = try await backend.fetch(excluding: [], needsLabels: true)
+        let due = Calendar.shanghai.date(from: DateComponents(year: 2027, month: 1, day: 4, hour: 9))!
+
+        try await backend.setDue(id: "L1:T1", due: due)
+
+        let request = transport.requests.last!
+        #expect(request.method == "PATCH")
+        #expect(requestPath(request) == "/tasks/v1/lists/L1/tasks/T1")
+        #expect(requestJSON(request)?["due"] as? String == "2027-01-04T00:00:00.000Z")
+    }
+
+    @Test func clearingTheDueDateSendsAnExplicitNull() async throws {
+        let transport = FakeTransport([
+            FakeTransport.json(listJSON), FakeTransport.json(firstListJSON), FakeTransport.json(secondListJSON),
+            FakeTransport.json(#"{"id":"T1"}"#),
+        ])
+        let backend = makeBackend(transport)
+        _ = try await backend.fetch(excluding: [], needsLabels: true)
+
+        try await backend.setDue(id: "L1:T1", due: nil)
+
+        let body = requestJSON(transport.requests.last!)!
+        #expect(body["due"] is NSNull)
+        #expect(body.count == 1)
+    }
+
     @Test func addUsesTheFirstVisibleListAndDueDay() async throws {
         let transport = FakeTransport([
             FakeTransport.json(listJSON), FakeTransport.json(firstListJSON), FakeTransport.json(secondListJSON),

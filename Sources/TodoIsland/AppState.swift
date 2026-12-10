@@ -47,6 +47,8 @@ final class AppState {
     var editingText = ""
     /// Notes draft without the section marker line, which the store keeps first.
     var editingNotes = ""
+    /// Row whose due-date popover is open; the panel stays open while it is (see IslandController).
+    var duePickerID: String?
 
     var mode: ActivityMonitor.Mode {
         didSet {
@@ -167,6 +169,7 @@ final class AppState {
     /// A just-added item got its backend ID; nil means the add failed and its row is gone.
     private func replaceID(_ old: String, with new: String?) {
         if pinnedID == old { pinnedID = new }
+        if duePickerID == old { duePickerID = new }
         guard editingID == old else { return }
         if let new { editingID = new } else { cancelEditing() }
     }
@@ -248,6 +251,12 @@ final class AppState {
     func complete(_ item: TodoItem) {
         if pinnedID == item.id { pinnedID = nil }
         tasks.complete(item)
+    }
+
+    /// Sets (nil clears) the due day and closes the picker.
+    func setDue(_ item: TodoItem, to day: Date?) {
+        duePickerID = nil
+        tasks.setDue(item, to: day)
     }
 
     func add(title: String) {

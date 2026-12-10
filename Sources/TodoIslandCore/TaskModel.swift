@@ -156,6 +156,10 @@ public protocol TaskBackend: AnyObject {
     func complete(id: String) async throws
     /// Fields left nil are not touched; an empty `notes` clears the notes.
     func edit(id: String, title: String?, notes: String?) async throws
+    /// Sets (nil clears) the day a task is due; a start-of-day local date. Backends that can't
+    /// store a time keep writing only the date.
+    func setDue(id: String, due: Date?) async throws
+
     /// The list `add` saves into; nil when there is none. Lets the store draw the new row before the save.
     var newTaskListID: String? { get }
     /// Returns the new task's ID.

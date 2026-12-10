@@ -203,6 +203,15 @@ final class TaskStore {
         write(id) { try await self.backend.edit(id: $0, title: newTitle, notes: newNotes) }
     }
 
+    /// Sets (nil clears) the due day; the row shows it at once and the backend save runs behind.
+    func setDue(_ item: TodoItem, to day: Date?) {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        let target = day.map { Calendar.current.startOfDay(for: $0) }
+        items[index].due = target
+        onChange?()
+        write(item.id) { try await self.backend.setDue(id: $0, due: target) }
+    }
+
     /// Moves `id` to `position` among section `sectionIndex`'s items (counted after the move) and
     /// saves the order. Crossing sections rewrites the `#tag` marker in the notes, because neither
     /// backend can write its own tags from the island.

@@ -161,6 +161,7 @@ final class IslandController {
         guard state.isExpanded else { return }
         state.commitEditing()
         openedByHover = false
+        state.duePickerID = nil
         withAnimation(IslandAnimation.close) { state.isExpanded = false }
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.state.isExpanded else { return }
@@ -180,7 +181,8 @@ final class IslandController {
             action = { [weak self] in self?.expand(byHover: true) }
             delay = Self.hoverOpenDelay
         } else {
-            guard state.isExpanded, openedByHover else { return }
+            // The due-date popover is a separate window, so the pointer leaving the island isn't a close.
+            guard state.isExpanded, openedByHover, state.duePickerID == nil else { return }
             action = { [weak self] in self?.collapse() }
             delay = Self.hoverCloseDelay
         }

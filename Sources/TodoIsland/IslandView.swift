@@ -356,7 +356,17 @@ private struct TaskRowsView: View {
             onPin: { state.togglePin(item) },
             onBeginEdit: { state.beginEditing(item) },
             onDoubleClick: { state.editFromDoubleClick(item) },
-            onCommitEdit: { state.commitEditing() }
+            onCommitEdit: { state.commitEditing() },
+            showsDuePicker: state.duePickerID == item.id,
+            // Closing must not clear a picker another row just opened.
+            onDuePicker: { open in
+                if open {
+                    state.duePickerID = item.id
+                } else if state.duePickerID == item.id {
+                    state.duePickerID = nil
+                }
+            },
+            onSetDue: { state.setDue(item, to: $0) }
         )
         .frame(height: state.editingID == item.id ? Self.editRowHeight : Self.rowHeight)
         .offset(y: isDragged ? drag?.offset ?? 0 : shift(index, source: source, target: target))
@@ -508,6 +518,10 @@ private struct TodoRow: View {
     /// Second click of a double-click: undo the first click's pin, then edit.
     let onDoubleClick: () -> Void
     let onCommitEdit: () -> Void
+    /// Whether this row's due-date popover is open.
+    let showsDuePicker: Bool
+    let onDuePicker: (Bool) -> Void
+    let onSetDue: (Date?) -> Void
 
     private enum Field { case title, notes }
 
@@ -640,16 +654,45 @@ private struct TodoRow: View {
                 Image(systemName: "sparkle.magnifyingglass").foregroundStyle(IslandStyle.accent.opacity(0.8))
             }
             if let due = item.due {
-                let color = item.isOverdue ? Color.red : (item.isDueToday ? IslandStyle.accent : IslandStyle.secondary)
-                Text(Self.dueText(due, hasTime: item.dueHasTime))
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(color)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(color.opacity(0.15), in: Capsule())
+                dueChip(due)
+            } else if (hovering && !isDragged) || showsDuePicker {
+                dueChip(nil)
             }
         }
         .font(.system(size: 11, weight: .semibold))
+    }
+
+    /// Date chip at the far end; clicking it opens the picker. Undated rows show it on hover.
+    private func dueChip(_ due: Date?) -> some View {
+        let color = due.map { _ in
+            item.isOverdue ? Color.red : (item.isDueToday ? IslandStyle.accent : IslandStyle.secondary)
+        } ?? IslandStyle.secondary
+        let text = due.map { Self.dueText($0, hasTime: item.dueHasTime) }
+        return Button {
+            onDuePicker(!showsDuePicker)
+        } label: {
+            Group {
+                if let text {
+                    Text(text)
+                } else {
+                    Image(systemName: "calendar.badge.plus")
+                        .font(.system(size: 10, weight: .semibold))
+                }
+            }
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.15), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(text == nil ? "设置截止日期" : "修改截止日期")
+        .accessibilityLabel(text.map { "截止日期 " + $0 } ?? "设置截止日期")
+        // The island sits on the top screen edge, so the popover opens below the chip.
+        .popover(isPresented: Binding(get: { showsDuePicker }, set: onDuePicker), arrowEdge: .top) {
+            DueDatePicker(current: item.due, onPick: onSetDue)
+        }
     }
 
     /// Title and notes fields. Return saves, Shift-Return adds a line, Tab switches field, leaving both fields saves too.
@@ -702,6 +745,176 @@ private struct TodoRow: View {
         if cal.isDateInTomorrow(date) { return "明天" + time }
         if cal.isDateInYesterday(date) { return "昨天" + time }
         return date.formatted(.dateTime.month(.defaultDigits).day()) + time
+    }
+}
+
+/// Quick days plus a month page, opened from a row's date chip. Picking applies at once and closes.
+/// Drawn by hand: the system graphical DatePicker has a fixed small size and its own boxed look.
+private struct DueDatePicker: View {
+    let current: Date?
+    let onPick: (Date?) -> Void
+
+    /// Any day inside the month on display.
+    @State private var month: Date
+
+    private let calendar = Calendar.current
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
+
+    init(current: Date?, onPick: @escaping (Date?) -> Void) {
+        self.current = current
+        self.onPick = onPick
+        _month = State(initialValue: current ?? .now)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                quick("今天", DueDates.today())
+                quick("明天", DueDates.tomorrow())
+                quick("下周", DueDates.nextWeek())
+            }
+            Divider().opacity(0.5)
+            monthHeader
+            monthGrid
+            if current != nil {
+                Button {
+                    onPick(nil)
+                } label: {
+                    Label("清除日期", systemImage: "xmark.circle")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(IslandStyle.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .frame(width: 252)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func isSelected(_ day: Date) -> Bool {
+        current.map { calendar.isDate($0, inSameDayAs: day) } ?? false
+    }
+
+    /// Title plus weekday and date, so "下周" is never ambiguous.
+    private func quick(_ title: String, _ day: Date) -> some View {
+        let selected = isSelected(day)
+        return Button {
+            onPick(day)
+        } label: {
+            VStack(spacing: 1) {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(selected ? IslandStyle.accent : IslandStyle.primary)
+                Text(day.formatted(.dateTime.weekday(.abbreviated)) + " " + day.formatted(.dateTime.month(.defaultDigits).day()))
+                    .font(.system(size: 10))
+                    .foregroundStyle(IslandStyle.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(
+                selected ? IslandStyle.accent.opacity(0.18) : .white.opacity(0.07),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var monthHeader: some View {
+        HStack(spacing: 2) {
+            Text(month.formatted(.dateTime.year().month(.wide)))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(IslandStyle.primary)
+            Spacer(minLength: 0)
+            pageButton("chevron.left", by: -1, label: "上个月")
+            pageButton("chevron.right", by: 1, label: "下个月")
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func pageButton(_ symbol: String, by months: Int, label: String) -> some View {
+        Button {
+            month = calendar.date(byAdding: .month, value: months, to: month) ?? month
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(IslandStyle.secondary)
+                .frame(width: 24, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private var monthGrid: some View {
+        let page = DueDates.monthPage(containing: month, calendar: calendar)
+        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        let shift = calendar.firstWeekday - 1
+        let weekdays = Array(symbols[shift...] + symbols[..<shift])
+        let today = DueDates.today()
+        return LazyVGrid(columns: columns, spacing: 2) {
+            ForEach(Array(weekdays.enumerated()), id: \.offset) { _, symbol in
+                Text(symbol)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(IslandStyle.tertiary)
+                    .frame(height: 18)
+            }
+            ForEach(0..<page.leading, id: \.self) { _ in
+                Color.clear.frame(height: 30)
+            }
+            ForEach(page.days, id: \.self) { day in
+                DayCell(
+                    number: calendar.component(.day, from: day),
+                    isSelected: isSelected(day),
+                    isToday: day == today,
+                    isPast: day < today
+                ) { onPick(day) }
+            }
+        }
+    }
+}
+
+private struct DayCell: View {
+    let number: Int
+    let isSelected: Bool
+    let isToday: Bool
+    let isPast: Bool
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text("\(number)")
+                .font(.system(size: 12, weight: isSelected || isToday ? .semibold : .regular, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(foreground)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(fill))
+                .overlay(Circle().strokeBorder(IslandStyle.accent.opacity(isToday && !isSelected ? 0.6 : 0), lineWidth: 1))
+                .frame(maxWidth: .infinity)
+                .frame(height: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(IslandAnimation.micro, value: hovering)
+    }
+
+    private var foreground: Color {
+        if isSelected { return .black }
+        if isToday { return IslandStyle.accent }
+        return isPast ? IslandStyle.tertiary : IslandStyle.primary
+    }
+
+    private var fill: Color {
+        if isSelected { return IslandStyle.accent }
+        return .white.opacity(hovering ? 0.12 : 0)
     }
 }
 

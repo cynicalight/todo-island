@@ -71,6 +71,25 @@ final class EventKitBackend: TaskBackend {
         try save(reminder)
     }
 
+    func setDue(id: String, due: Date?) async throws {
+        guard let reminder = store.calendarItem(withIdentifier: id) as? EKReminder else { return }
+        guard let due else {
+            reminder.dueDateComponents = nil
+            try save(reminder)
+            return
+        }
+        let calendar = Calendar.current
+        var components = calendar.dateComponents([.year, .month, .day], from: due)
+        // A reminder that already carried a time keeps it; only the day is being picked here.
+        if let old = reminder.dueDateComponents, old.hour != nil {
+            components.hour = old.hour
+            components.minute = old.minute
+            components.second = old.second
+        }
+        reminder.dueDateComponents = components
+        try save(reminder)
+    }
+
     var newTaskListID: String? { newTaskCalendar()?.calendarIdentifier }
 
     func add(title: String, due: Date?) async throws -> String {

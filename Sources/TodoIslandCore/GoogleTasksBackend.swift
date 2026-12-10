@@ -56,6 +56,13 @@ public final class GoogleTasksBackend: TaskBackend {
         _ = try await client.patch(listID: ref.listID, taskID: ref.taskID, GoogleTaskWrite(title: title, notes: notes))
     }
 
+    public func setDue(id: String, due: Date?) async throws {
+        let ref = try GoogleTaskRef.split(id)
+        let write = due.map { GoogleTaskWrite(due: GoogleDate.dueString(forLocalDay: $0, calendar: calendar)) }
+            ?? GoogleTaskWrite(clearsDue: true)
+        _ = try await client.patch(listID: ref.listID, taskID: ref.taskID, write)
+    }
+
     public var newTaskListID: String? { visibleListIDs.first ?? lists.first?.id }
 
     @discardableResult
