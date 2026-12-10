@@ -2,22 +2,39 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-    <key>CFBundleExecutable</key><string>TodoIsland</string>
-    <key>CFBundleIconFile</key><string>AppIcon</string>
-    <key>CFBundleIdentifier</key><string>app.todoisland.TodoIsland</string>
-    <key>CFBundleName</key><string>TodoIsland</string>
-    <key>CFBundleDisplayName</key><string>TodoIsland</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.5.1</string>
-    <key>CFBundleVersion</key><string>13</string>
-    <key>LSMinimumSystemVersion</key><string>14.0</string>
-    <key>LSUIElement</key><true/>
-    <key>NSHighResolutionCapable</key><true/>
-    <key>SUFeedURL</key><string>https://github.com/cynicalight/todo-island/releases/latest/download/appcast.xml</string>
-    <key>SUPublicEDKey</key><string>UE6LxddsVjdZp8fTfaXhnScFf/lu7FZQ3aS6paa+r1o=</string>
-    <key>SUEnableAutomaticChecks</key><true/>
-    <key>NSRemindersUsageDescription</key><string>TodoIsland 在刘海岛中显示和完成你的提醒事项。</string>
-    <key>NSRemindersFullAccessUsageDescription</key><string>TodoIsland 在刘海岛中显示、新增和完成你的提醒事项。</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleDisplayName</key>
+	<string>TodoIsland</string>
+	<key>CFBundleExecutable</key>
+	<string>TodoIsland</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.todoisland.TodoIsland</string>
+	<key>CFBundleName</key>
+	<string>TodoIsland</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.6.0</string>
+	<key>CFBundleVersion</key>
+	<string>14</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>TodoIsland 在刘海岛中显示、新增和完成你的提醒事项。</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>TodoIsland 在刘海岛中显示和完成你的提醒事项。</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/cynicalight/todo-island/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>UE6LxddsVjdZp8fTfaXhnScFf/lu7FZQ3aS6paa+r1o=</string>
 </dict>
 </plist>
