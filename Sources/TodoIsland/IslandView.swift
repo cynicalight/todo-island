@@ -354,6 +354,7 @@ private struct TaskRowsView: View {
             notesText: Binding(get: { state.editingNotes }, set: { state.editingNotes = $0 }),
             onComplete: { state.complete(item) },
             onPin: { state.togglePin(item) },
+            onRowClick: { state.togglePin(item, fromRow: true) },
             onBeginEdit: { state.beginEditing(item) },
             onDoubleClick: { state.editFromDoubleClick(item) },
             onCommitEdit: { state.commitEditing() },
@@ -514,6 +515,7 @@ private struct TodoRow: View {
     let notesText: Binding<String>
     let onComplete: () -> Void
     let onPin: () -> Void
+    let onRowClick: () -> Void
     let onBeginEdit: () -> Void
     /// Second click of a double-click: undo the first click's pin, then edit.
     let onDoubleClick: () -> Void
@@ -523,12 +525,9 @@ private struct TodoRow: View {
     let onDuePicker: (Bool) -> Void
     let onSetDue: (Date?) -> Void
 
-    private enum Field { case title, notes }
-
     @State private var hovering = false
     @State private var hoveringCheck = false
     @State private var checked = false
-    @FocusState private var focus: Field?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -598,13 +597,11 @@ private struct TodoRow: View {
         return hovering ? IslandStyle.hoverFill : 0
     }
 
-    /// The first click pins at once instead of waiting out the double-click interval (a separate
-    /// two-click gesture delays it, and a second click during that wait turned it into an edit).
-    /// The second click of a double-click undoes that pin change (and its clipboard copy) and starts the edit.
     private func tapped() {
+        guard !isEditing else { return }
         switch NSApp.currentEvent?.clickCount ?? 1 {
         case 1:
-            onPin()
+            onRowClick()
         case 2:
             onDoubleClick()
         default:
@@ -695,31 +692,11 @@ private struct TodoRow: View {
         }
     }
 
-    /// Title and notes fields. Return saves, Shift-Return adds a line, Tab switches field, leaving both fields saves too.
     private var editor: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            TextField("提醒事项", text: text, axis: .vertical)
-                .lineLimit(1...2)
-                .font(.system(size: 13, weight: .medium))
-                .focused($focus, equals: .title)
-                .task { focus = .title }
-                .accessibilityLabel("提醒事项标题")
-            TextField("备注", text: notesText, axis: .vertical)
-                .font(.system(size: 11))
-                .lineLimit(1...3)
-                .focused($focus, equals: .notes)
-                .accessibilityLabel("备注")
-        }
-        .textFieldStyle(.plain)
-        .foregroundStyle(.white)
-        .onSubmit(onCommitEdit)
-        .onChange(of: focus) { old, new in
-            guard old != nil, new == nil else { return }
-            onCommitEdit()
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        TaskEditor(title: text, notes: notesText, commit: onCommitEdit)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     /// List name (only across several lists) and the notes on one line; nil when both are empty.

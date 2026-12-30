@@ -6,7 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let updater = AppUpdater()
     private var island: IslandController!
     private var settings: SettingsWindowController!
-    private var statusItem: NSStatusItem!
+    private var statusItem: NSStatusItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         island = IslandController(state: state)
@@ -17,18 +17,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         island.show()
         HotKey.shared.action = { [weak self] in self?.island.toggle() }
-        setupStatusItem()
+        state.onMenuBarIconChange = { [weak self] in self?.updateStatusItem() }
+        updateStatusItem()
         state.start()
     }
 
     // MARK: Status item
 
-    private func setupStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private func updateStatusItem() {
+        guard state.showMenuBarIcon else {
+            if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
+            statusItem = nil
+            return
+        }
+        guard statusItem == nil else { return }
+        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "TodoIsland")
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
+        self.statusItem = statusItem
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

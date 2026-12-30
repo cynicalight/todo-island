@@ -9,7 +9,13 @@ private final class KeyablePanel: NSPanel {
     /// The island overlaps the menu bar; AppKit would otherwise clamp it below on display changes.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        KeyEquivalents.perform(event) || super.performKeyEquivalent(with: event)
+        if let editor = firstResponder as? TaskTextView,
+           event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "c" {
+            editor.copy(nil)
+            return true
+        }
+        return KeyEquivalents.perform(event) || super.performKeyEquivalent(with: event)
     }
     /// Shift-Return adds a line in any text field instead of submitting it.
     override func sendEvent(_ event: NSEvent) {

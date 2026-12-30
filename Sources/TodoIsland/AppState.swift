@@ -26,6 +26,7 @@ final class AppState {
         static let ocrInterval = "ocrInterval"
         static let taskSource = "taskSourceKind"
         static let islandOffset = "islandOffset"
+        static let showMenuBarIcon = "showMenuBarIcon"
     }
 
     static let ocrIntervals: [TimeInterval] = [1, 2, 5, 10, 30]
@@ -110,14 +111,19 @@ final class AppState {
     let google: GoogleAccount
     private(set) var tasks: TaskStore
 
+    var showMenuBarIcon: Bool {
+        didSet {
+            UserDefaults.standard.set(showMenuBarIcon, forKey: Keys.showMenuBarIcon)
+            onMenuBarIconChange?()
+        }
+    }
+
+    @ObservationIgnored var onMenuBarIconChange: (() -> Void)?
     @ObservationIgnored var onDisplayChange: (() -> Void)?
     /// Set by IslandController: typing into a row needs the panel to be key.
     @ObservationIgnored var onBeginEditing: () -> Void = {}
-    /// The last pin toggle, so a double-click can undo its first click: the pin before it, and the
-    /// pasteboard contents its title copy replaced (with the change count right after that copy).
-    @ObservationIgnored private var lastPinToggle: (
-        id: TodoItem.ID, pinnedBefore: TodoItem.ID?, pasteboard: (items: [NSPasteboardItem], changeCount: Int)?
-    )?
+    @ObservationIgnored private var lastPinToggle: (id: TodoItem.ID, pinnedBefore: TodoItem.ID?)?
+    @ObservationIgnored private var pendingTitleCopy: DispatchWorkItem?
     /// Set by AppDelegate; the island's gear button calls it (the status item may be hidden by the notch).
     @ObservationIgnored var openSettings: () -> Void = {}
     @ObservationIgnored private var monitor: ActivityMonitor!
@@ -136,6 +142,7 @@ final class AppState {
             .flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .default
         expandTrigger = defaults.string(forKey: Keys.expandTrigger).flatMap(ExpandTrigger.init(rawValue:)) ?? .hover
         displayID = defaults.string(forKey: Keys.displayID)
+        showMenuBarIcon = defaults.bool(forKey: Keys.showMenuBarIcon)
         islandOffset = CGFloat(defaults.double(forKey: Keys.islandOffset))
         ocrInterval = defaults.object(forKey: Keys.ocrInterval) as? Double ?? 1
         monitor = ActivityMonitor(mode: mode) { [weak self] activity in
@@ -215,34 +222,30 @@ final class AppState {
         guard taskSource == .googleTasks else { return }
         rebuildTasks()
     }
-    /// Pinning makes the item the focus; its title goes to the clipboard so it can be pasted right away.
-    func togglePin(_ item: TodoItem) {
-        let before = pinnedID
+    /// Pin immediately, but wait for a possible double-click before replacing the clipboard.
+    func togglePin(_ item: TodoItem, fromRow: Bool = false) {
+        pendingTitleCopy?.cancel()
+        lastPinToggle = fromRow ? (item.id, pinnedID) : nil
         pinnedID = pinnedID == item.id ? nil : item.id
-        lastPinToggle = (item.id, before, nil)
         guard pinnedID != nil else { return }
         let pasteboard = NSPasteboard.general
-        let saved = (pasteboard.pasteboardItems ?? []).map { old in
-            let copy = NSPasteboardItem()
-            for type in old.types {
-                if let data = old.data(forType: type) { copy.setData(data, forType: type) }
-            }
-            return copy
+        let count = pasteboard.changeCount
+        let copy = DispatchWorkItem { [weak self] in
+            guard self?.pinnedID == item.id, pasteboard.changeCount == count else { return }
+            pasteboard.clearContents()
+            pasteboard.setString(item.title, forType: .string)
         }
-        pasteboard.clearContents()
-        pasteboard.setString(item.title, forType: .string)
-        lastPinToggle?.pasteboard = (saved, pasteboard.changeCount)
+        if fromRow {
+            pendingTitleCopy = copy
+            DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: copy)
+        } else {
+            copy.perform()
+        }
     }
 
-    /// The second click of a double-click: undoes the first click's pin toggle and its title copy, then edits.
     func editFromDoubleClick(_ item: TodoItem) {
         if let toggle = lastPinToggle, toggle.id == item.id {
             pinnedID = toggle.pinnedBefore
-            // Restore only if nothing else wrote to the pasteboard since the pin copied the title.
-            if let saved = toggle.pasteboard, NSPasteboard.general.changeCount == saved.changeCount {
-                NSPasteboard.general.clearContents()
-                if !saved.items.isEmpty { NSPasteboard.general.writeObjects(saved.items) }
-            }
         }
         lastPinToggle = nil
         beginEditing(item)
@@ -267,6 +270,7 @@ final class AppState {
 
     func beginEditing(_ item: TodoItem) {
         guard editingID != item.id else { return }
+        pendingTitleCopy?.cancel()
         editingText = item.title
         editingNotes = NoteTags.removing(tasks.sectionTags, from: item.notes) ?? ""
         editingID = item.id

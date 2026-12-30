@@ -597,6 +597,16 @@ private struct SettingsView: View {
         }
 
         SettingsCard(title: "应用") {
+            SettingsRow("显示菜单栏图标") {
+                Toggle("显示菜单栏图标", isOn: $state.showMenuBarIcon)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .tint(.orange)
+            }
+
+            CardDivider()
+
             SettingsRow {
                 HStack(spacing: 8) {
                     Text("退出 TodoIsland")
