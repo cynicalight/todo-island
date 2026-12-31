@@ -21,6 +21,7 @@ struct IslandView: View {
     let onHover: (Bool) -> Void
     /// The island's laid-out height; the controller fits the panel to it.
     let onHeightChange: (CGFloat) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let layout = state.layout
@@ -33,18 +34,17 @@ struct IslandView: View {
 
             if expanded {
                 ExpandedContent(state: state)
-                    .transition(.blurFade.combined(with: .move(edge: .top)))
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
             }
         }
         .frame(width: expanded ? layout.expandedWidth : layout.collapsedWidth)
         .clipped()
         .background(
-            NotchPanelShape(
+            IslandShell(
                 topExtension: expanded ? 14 : 4,
                 bottomRadius: expanded ? 24 : (layout.hasNotch ? 12 : 9),
-                minHeight: layout.barHeight
+                barHeight: layout.barHeight
             )
-            .fill(.black)
         )
         .onHover(perform: onHover)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
@@ -53,7 +53,12 @@ struct IslandView: View {
         // minHeight 0 lets the root take the panel's height instead of the island's: a root taller than
         // the collapsed panel gets centered by NSHostingView, pushing the bar up off screen.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
-        .animation(expanded ? IslandAnimation.open : IslandAnimation.close, value: expanded)
+        .transaction {
+            if reduceMotion {
+                $0.disablesAnimations = true
+                $0.animation = nil
+            }
+        }
         .environment(\.colorScheme, .dark)
     }
 }
@@ -65,10 +70,11 @@ private struct CollapsedBar: View {
 
     var body: some View {
         let layout = state.layout
+        let wing = layout.wingWidth(expanded: state.isExpanded)
         HStack(spacing: 0) {
             leading
                 .padding(.leading, 14)
-                .frame(width: layout.hasNotch ? IslandLayout.wingWidth : nil, alignment: .leading)
+                .frame(width: wing, alignment: .leading)
                 .layoutPriority(1)
             if layout.hasNotch {
                 Spacer(minLength: layout.notchWidth)
@@ -77,7 +83,7 @@ private struct CollapsedBar: View {
             }
             trailing
                 .padding(.trailing, 14)
-                .frame(width: layout.hasNotch ? IslandLayout.wingWidth : nil, alignment: .trailing)
+                .frame(width: wing, alignment: .trailing)
         }
     }
 
@@ -111,7 +117,9 @@ private struct CollapsedBar: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(IslandStyle.secondary)
             }
-            .buttonStyle(.plain)
+            .glassAction()
+            .controlSize(.mini)
+            .buttonBorderShape(.circle)
             .help("设置 · 展开快捷键 \(state.shortcut.display)")
             .accessibilityLabel("设置")
         } else if state.focusItem != nil {
@@ -131,11 +139,22 @@ private struct ExpandedContent: View {
     let state: AppState
 
     var body: some View {
+        if #available(macOS 26, *) {
+            GlassEffectContainer(spacing: 0) { content }
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             ActivityCard(state: state)
-            PermissionHints(state: state)
-            TaskRowsView(state: state)
-            AddTaskField(state: state)
+            // A long list would hide the settings slider under the always-on-top panel.
+            if !state.previewingExpandedWidth {
+                PermissionHints(state: state)
+                TaskRowsView(state: state)
+                AddTaskField(state: state)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -201,7 +220,8 @@ private struct PermissionHints: View {
                             .font(.system(size: 11))
                             .foregroundStyle(.yellow)
                     }
-                    .buttonStyle(.plain)
+                    .glassAction()
+                    .controlSize(.small)
                 }
             }
             if !state.accessibilityTrusted {
@@ -229,12 +249,47 @@ private struct PermissionHints: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.yellow)
         }
-        .buttonStyle(.plain)
+        .glassAction()
+        .controlSize(.small)
     }
 }
 
 private struct TaskRowsView: View {
     let state: AppState
+
+    var body: some View {
+        let tasks = state.tasks
+        if tasks.items.isEmpty && (tasks.sectionTags.isEmpty || tasks.access != .granted) {
+            Text(tasks.access == .granted
+                ? "没有未完成的条目"
+                : (tasks.kind == .reminders ? "等待提醒事项授权…" : "未连接 Google Tasks"))
+                .font(.system(size: 12))
+                .foregroundStyle(IslandStyle.secondary)
+                .frame(maxWidth: .infinity, minHeight: 60)
+        } else {
+            TaskList(state: state, items: tasks.items, sections: tasks.sections)
+        }
+    }
+}
+
+/// Pointer updates invalidate only this child, not the section/tag calculation above.
+private struct TaskList: View {
+    let state: AppState
+    let items: [TodoItem]
+    let sections: [TodoSection]
+    let showsList: Bool
+    let rowIDs: [String]
+    private let layout: Layout
+
+    init(state: AppState, items: [TodoItem], sections: [TodoSection]) {
+        self.state = state
+        self.items = items
+        self.sections = sections
+        showsList = items.contains { $0.listTitle != items.first?.listTitle }
+        rowIDs = items.map(\.rowID)
+        let editing = state.editingID.flatMap { id in items.firstIndex { $0.id == id } }
+        layout = Self.layout(sections, editing: editing)
+    }
     private static let rowHeight: CGFloat = 42
     /// The row being edited also holds a title of up to two lines and a notes field of up to three.
     private static let editRowHeight: CGFloat = 96
@@ -242,7 +297,7 @@ private struct TaskRowsView: View {
     private static let emptyHeight: CGFloat = 30
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drag: (id: String, offset: CGFloat)?
+    @State private var drag: (id: String, index: Int, offset: CGFloat)?
     /// The list got less height than its rows need and scrolls.
     @State private var overflows = false
 
@@ -258,85 +313,68 @@ private struct TaskRowsView: View {
             let drop: Drop
             let y: CGFloat
         }
-        var rowTop: [Int: CGFloat] = [:]
+        var rowTop: [CGFloat] = []
         var slots: [Slot] = []
         var height: CGFloat = 0
     }
 
     var body: some View {
-        let tasks = state.tasks
-        let items = tasks.items
-        if items.isEmpty && (tasks.sectionTags.isEmpty || tasks.access != .granted) {
-            Text(tasks.access == .granted
-                ? "没有未完成的条目"
-                : (tasks.kind == .reminders ? "等待提醒事项授权…" : "未连接 Google Tasks"))
-                .font(.system(size: 12))
-                .foregroundStyle(IslandStyle.secondary)
-                .frame(maxWidth: .infinity, minHeight: 60)
-        } else {
-            // Empty sections stay visible so rows can be dragged into them.
-            let sections = tasks.sections
-            let editing = state.editingID.flatMap { id in items.firstIndex { $0.id == id } }
-            let layout = Self.layout(sections, editing: editing)
-            let source = drag.flatMap { drag in items.firstIndex { $0.id == drag.id } }
-            let from = source.flatMap { source in sections.firstIndex { $0.range.contains(source) } }
-            let drop = source.flatMap { dropTarget(from: $0, in: sections, layout: layout) }
-            // Inside its own section the other rows slide to make room; across sections a line marks the slot.
-            let target = drop.flatMap { $0.section == from ? sections[$0.section].range.lowerBound + $0.position : nil }
-            let crossDrop = drop.flatMap { $0.section == from ? nil : $0 }
-            let lineY = crossDrop.flatMap { drop in
-                sections[drop.section].range.isEmpty ? nil : layout.slots.first { $0.drop == drop }?.y
-            }
-            // The list name is noise while every row comes from the same list.
-            let showsList = Set(items.map(\.listTitle)).count > 1
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(Array(sections.enumerated()), id: \.offset) { sectionIndex, section in
-                        let isTarget = crossDrop?.section == sectionIndex
-                        if let title = section.title {
-                            SectionHeader(title: title, count: section.range.count, isTarget: isTarget)
-                                .frame(height: Self.headerHeight)
-                        }
-                        if section.range.isEmpty {
-                            EmptySectionSlot(isTarget: isTarget)
-                                .frame(height: Self.emptyHeight)
-                        }
-                        ForEach(section.range.map { ($0, items[$0]) }, id: \.1.rowID) { index, item in
-                            row(item, index: index, showsList: showsList, source: source, target: target)
-                        }
-                    }
-                }
-                // Completed rows collapse and added rows slide in. In-section drops commit in a
-                // transaction with animations disabled, which this doesn't override.
-                .animation(reduceMotion ? nil : IslandAnimation.reorder, value: items.map(\.rowID))
-                .overlay(alignment: .topLeading) {
-                    if let lineY {
-                        Capsule()
-                            .fill(IslandStyle.accent)
-                            .frame(height: 2)
-                            .padding(.horizontal, 8)
-                            .offset(y: lineY - 1)
-                    }
-                }
-            }
-            .scrollIndicators(.never)
-            // Takes what the island's height cap leaves, never more than the rows need.
-            .frame(maxHeight: layout.height)
-            .onGeometryChange(for: Bool.self) { $0.size.height < layout.height - 0.5 } action: { overflows = $0 }
-            // Soft edges instead of a hard cut when the list scrolls.
-            .mask {
-                if overflows {
-                    VStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 8)
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
-                    }
-                } else {
-                    Color.black
-                }
-            }
-            .animation(reduceMotion ? nil : IslandAnimation.reorder, value: drop)
+        let source = drag.flatMap { drag in
+            items.indices.contains(drag.index) && items[drag.index].id == drag.id
+                ? drag.index : items.firstIndex { $0.id == drag.id }
         }
+        let from = source.flatMap { source in sections.firstIndex { $0.range.contains(source) } }
+        let drop = source.flatMap { dropTarget(from: $0, in: sections, layout: layout) }
+        // Inside its own section the other rows slide to make room; across sections a line marks the slot.
+        let target = drop.flatMap { $0.section == from ? sections[$0.section].range.lowerBound + $0.position : nil }
+        let crossDrop = drop.flatMap { $0.section == from ? nil : $0 }
+        let lineY = crossDrop.flatMap { drop in
+            let range = sections[drop.section].range
+            guard !range.isEmpty else { return nil as CGFloat? }
+            return layout.rowTop[range.lowerBound] + CGFloat(drop.position) * Self.rowHeight
+        }
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(sections.indices, id: \.self) { sectionIndex in
+                    let section = sections[sectionIndex]
+                    let isTarget = crossDrop?.section == sectionIndex
+                    if let title = section.title {
+                        SectionHeader(title: title, count: section.range.count, isTarget: isTarget)
+                            .frame(height: Self.headerHeight)
+                    }
+                    if section.range.isEmpty {
+                        EmptySectionSlot(isTarget: isTarget)
+                            .frame(height: Self.emptyHeight)
+                    }
+                    ForEach(section.range.lazy.map { ($0, items[$0]) }, id: \.1.rowID) { index, item in
+                        row(item, index: index, showsList: showsList, source: source, target: target)
+                    }
+                }
+            }
+            // Completed rows collapse and added rows slide in. In-section drops commit in a
+            // transaction with animations disabled, which this doesn't override.
+            .animation(reduceMotion ? nil : IslandAnimation.reorder, value: rowIDs)
+            .overlay(alignment: .topLeading) {
+                if let lineY {
+                    Capsule()
+                        .fill(IslandStyle.accent)
+                        .frame(height: 2)
+                        .padding(.horizontal, 8)
+                        .offset(y: lineY - 1)
+                }
+            }
+        }
+        .scrollIndicators(.never)
+        // Takes what the island's height cap leaves, never more than the rows need.
+        .frame(maxHeight: layout.height)
+        .onGeometryChange(for: Bool.self) {
+            $0.size.height < layout.height - 0.5
+        } action: {
+            overflows = $0
+        }
+        .overlay(alignment: .top) { if overflows { IslandScrollEdge(bottom: false) } }
+        .overlay(alignment: .bottom) { if overflows { IslandScrollEdge(bottom: true) } }
+        .animation(reduceMotion ? nil : IslandAnimation.reorder, value: drop)
     }
 
     private func row(_ item: TodoItem, index: Int, showsList: Bool, source: Int?, target: Int?) -> some View {
@@ -344,7 +382,7 @@ private struct TaskRowsView: View {
         return TodoRow(
             item: item,
             // The section markers the island writes are shown as sections, not as notes.
-            notes: NoteTags.removing(state.tasks.sectionTags, from: item.notes),
+            sectionTags: state.tasks.sectionTags,
             showsList: showsList,
             isPinned: state.pinnedID == item.id,
             isMatched: state.matchedID == item.id,
@@ -374,7 +412,7 @@ private struct TaskRowsView: View {
         .zIndex(isDragged ? 1 : 0)
         .transition(.opacity.combined(with: .offset(y: 6)))
         // Dragging inside the title field selects text, so an editing row doesn't reorder.
-        .gesture(reorderGesture(item.id), including: state.editingID == nil ? .all : .subviews)
+        .gesture(reorderGesture(item.id, index: index), including: state.editingID == nil ? .all : .subviews)
     }
 
     /// `editing`: index of the row being edited, which is taller to fit the notes field.
@@ -390,7 +428,7 @@ private struct TaskRowsView: View {
             }
             for (position, index) in section.range.enumerated() {
                 layout.slots.append(.init(drop: Drop(section: sectionIndex, position: position), y: y))
-                layout.rowTop[index] = y
+                layout.rowTop.append(y)
                 y += index == editing ? editRowHeight : rowHeight
             }
             layout.slots.append(.init(drop: Drop(section: sectionIndex, position: section.range.count), y: y))
@@ -403,10 +441,21 @@ private struct TaskRowsView: View {
     /// travelled half a row.
     private func dropTarget(from source: Int, in sections: [TodoSection], layout: Layout) -> Drop? {
         guard let from = sections.firstIndex(where: { $0.range.contains(source) }),
-              let top = layout.rowTop[source] else { return nil }
+              layout.rowTop.indices.contains(source) else { return nil }
         let offset = drag?.offset ?? 0
-        let edge = top + offset + (offset > 0 ? Self.rowHeight : 0)
-        guard let nearest = layout.slots.min(by: { abs($0.y - edge) < abs($1.y - edge) })?.drop else { return nil }
+        let edge = layout.rowTop[source] + offset + (offset > 0 ? Self.rowHeight : 0)
+        // Slots are sorted. At an exact midpoint prefer the earlier slot, as on release.
+        var low = 0
+        var high = layout.slots.count - 1
+        while low < high {
+            let mid = (low + high) / 2
+            if edge > (layout.slots[mid].y + layout.slots[mid + 1].y) / 2 {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        let nearest = layout.slots[low].drop
         // Boundaries below the dragged row in its own section still count it; it leaves that slot.
         if nearest.section == from, nearest.position > source - sections[from].range.lowerBound {
             return Drop(section: from, position: nearest.position - 1)
@@ -422,10 +471,10 @@ private struct TaskRowsView: View {
         return 0
     }
 
-    private func reorderGesture(_ id: String) -> some Gesture {
+    private func reorderGesture(_ id: String, index: Int) -> some Gesture {
         DragGesture(minimumDistance: 4)
             .onChanged { value in
-                drag = (id, value.translation.height)
+                drag = (id, index, value.translation.height)
             }
             .onEnded { _ in
                 let tasks = state.tasks
@@ -504,7 +553,7 @@ private struct EmptySectionSlot: View {
 private struct TodoRow: View {
     let item: TodoItem
     /// Notes to show, with the island's section markers removed.
-    let notes: String?
+    let sectionTags: [String]
     /// Whether the subtitle names the reminder's list (only when rows come from several lists).
     let showsList: Bool
     let isPinned: Bool
@@ -528,6 +577,7 @@ private struct TodoRow: View {
     @State private var hovering = false
     @State private var hoveringCheck = false
     @State private var checked = false
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         HStack(spacing: 10) {
@@ -543,7 +593,8 @@ private struct TodoRow: View {
                             .foregroundStyle(checked ? IslandStyle.tertiary : IslandStyle.primary)
                             .strikethrough(checked)
                             .lineLimit(1)
-                        if let subtitle {
+                        let notes = NoteTags.removing(sectionTags, from: item.notes)
+                        if let subtitle = subtitle(notes: notes) {
                             Text(subtitle)
                                 .font(.system(size: 11))
                                 .foregroundStyle(IslandStyle.secondary)
@@ -565,10 +616,17 @@ private struct TodoRow: View {
         .padding(.leading, 10)
         .padding(.trailing, 8)
         .frame(maxHeight: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: IslandStyle.rowRadius, style: .continuous)
-                .fill(.white.opacity(background))
-        )
+        .background {
+            if isDragged, let library = IslandGraphics.library {
+                Rectangle()
+                    .fill(library.islandLift(.boundingRect, .float4(12, IslandStyle.rowRadius, CGFloat(background), displayScale)))
+                    .padding(-12)
+            } else {
+                RoundedRectangle(cornerRadius: IslandStyle.rowRadius, style: .continuous)
+                    .fill(.white.opacity(background))
+                    .shadow(color: .black.opacity(isDragged ? 0.5 : 0), radius: isDragged ? 8 : 0, y: 3)
+            }
+        }
         // The whole rounded row is the hit area, not just the text; the checkbox and scope buttons
         // inside still take their own clicks.
         .contentShape(RoundedRectangle(cornerRadius: IslandStyle.rowRadius, style: .continuous))
@@ -583,7 +641,6 @@ private struct TodoRow: View {
                     .padding(.leading, 2)
             }
         }
-        .shadow(color: .black.opacity(isDragged ? 0.5 : 0), radius: 8, y: 3)
         .opacity(checked ? 0.6 : 1)
         .onHover { hovering = $0 }
         .animation(IslandAnimation.micro, value: hovering)
@@ -644,7 +701,9 @@ private struct TodoRow: View {
                 Button(action: onPin) {
                     Image(systemName: "scope").foregroundStyle(IslandStyle.secondary)
                 }
-                .buttonStyle(.plain)
+                .glassAction()
+                .controlSize(.mini)
+                .buttonBorderShape(.circle)
                 .help("设为当前任务")
                 .accessibilityHidden(true)
             } else if isMatched {
@@ -678,12 +737,10 @@ private struct TodoRow: View {
             }
             .font(.system(size: 10, weight: .medium))
             .foregroundStyle(color)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(color.opacity(0.15), in: Capsule())
-            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .glassAction()
+        .controlSize(.mini)
+        .buttonBorderShape(.capsule)
         .help(text == nil ? "设置截止日期" : "修改截止日期")
         .accessibilityLabel(text.map { "截止日期 " + $0 } ?? "设置截止日期")
         // The island sits on the top screen edge, so the popover opens below the chip.
@@ -700,7 +757,7 @@ private struct TodoRow: View {
     }
 
     /// List name (only across several lists) and the notes on one line; nil when both are empty.
-    private var subtitle: String? {
+    private func subtitle(notes: String?) -> String? {
         let parts = [showsList ? item.listTitle : nil, Self.oneLine(notes)].compactMap { $0 }.filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -761,11 +818,8 @@ private struct DueDatePicker: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(IslandStyle.secondary)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .glassAction()
             }
         }
         .padding(12)
@@ -792,14 +846,11 @@ private struct DueDatePicker: View {
                     .foregroundStyle(IslandStyle.secondary)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(
-                selected ? IslandStyle.accent.opacity(0.18) : .white.opacity(0.07),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .contentShape(Rectangle())
+            .padding(.vertical, 3)
         }
-        .buttonStyle(.plain)
+        .glassAction()
+        .buttonBorderShape(.roundedRectangle(radius: 10))
+        .controlSize(.small)
     }
 
     private var monthHeader: some View {
@@ -821,10 +872,10 @@ private struct DueDatePicker: View {
             Image(systemName: symbol)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(IslandStyle.secondary)
-                .frame(width: 24, height: 22)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .glassAction()
+        .buttonBorderShape(.circle)
+        .controlSize(.small)
         .accessibilityLabel(label)
     }
 
@@ -938,7 +989,11 @@ struct AppIcon: View {
     let path: String?
     let size: CGFloat
 
-    @MainActor private static var cache: [String: NSImage] = [:]
+    @MainActor private static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 64
+        return cache
+    }()
 
     var body: some View {
         if let path {
@@ -954,9 +1009,9 @@ struct AppIcon: View {
     }
 
     @MainActor private static func icon(for path: String) -> NSImage {
-        if let cached = cache[path] { return cached }
+        if let cached = cache.object(forKey: path as NSString) { return cached }
         let image = NSWorkspace.shared.icon(forFile: path)
-        cache[path] = image
+        cache.setObject(image, forKey: path as NSString)
         return image
     }
 }

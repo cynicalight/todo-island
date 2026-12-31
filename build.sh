@@ -3,8 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-swift build -c release --arch arm64 --arch x86_64
-PRODUCTS="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+# SwiftPM's universal build can record the deployment target as the linked SDK,
+# opting standard controls out of Liquid Glass even on an up-to-date system.
+MIN_OS=14.0
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+BUILD_FLAGS=(-c release --arch arm64 --arch x86_64
+    -Xlinker -platform_version -Xlinker macos -Xlinker "$MIN_OS" -Xlinker "$SDK_VERSION")
+swift build "${BUILD_FLAGS[@]}"
+PRODUCTS="$(swift build "${BUILD_FLAGS[@]}" --show-bin-path)"
 APP="build/TodoIsland.app"
 SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
 
@@ -13,6 +19,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Framewor
 cp "$PRODUCTS/TodoIsland" "$APP/Contents/MacOS/TodoIsland"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Compile the SwiftUI stitchable functions once, not on the first interaction.
+xcrun --sdk macosx metal -target "air64-apple-macos$MIN_OS" Resources/Island.metal \
+    -o "$APP/Contents/Resources/Island.metallib"
 if [[ -f Resources/google-oauth.json ]]; then
     cp Resources/google-oauth.json "$APP/Contents/Resources/google-oauth.json"
 fi

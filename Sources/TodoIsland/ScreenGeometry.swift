@@ -8,19 +8,43 @@ struct IslandLayout: Equatable {
     /// The expanded island grows with its content up to this height (bar included).
     var expandedMaxHeight: CGFloat
 
-    static let wingWidth: CGFloat = 136
-    static let flatBarWidth: CGFloat = 380
-    static let expandedContentWidth: CGFloat = 440
+    var screenWidth: CGFloat
+    var preferredCollapsed: CGFloat?
+    var preferredExpanded: CGFloat?
     /// Room on each side for NotchPanelShape's top "wings", which draw outside its rect.
     static let shoulder: CGFloat = 16
 
     static let placeholder = IslandLayout(hasNotch: false, barHeight: 24, notchWidth: 0, expandedMaxHeight: 580)
     static let maxHeightFraction: CGFloat = 0.8
 
-    var collapsedWidth: CGFloat { hasNotch ? notchWidth + 2 * Self.wingWidth : Self.flatBarWidth }
-    var expandedWidth: CGFloat { max(Self.expandedContentWidth, collapsedWidth) }
+    // Keep two usable wings beside the camera. A smaller display constrains the result,
+    // never the stored preference, so unplugging an external screen is reversible.
+    var collapsedRange: ClosedRange<CGFloat> {
+        let limit = min(screenWidth, max(720, notchWidth + 192))
+        return min(limit, max(260, notchWidth + 192))...limit
+    }
 
-    init(hasNotch: Bool, barHeight: CGFloat, notchWidth: CGFloat, expandedMaxHeight: CGFloat) {
+    var expandedRange: ClosedRange<CGFloat> {
+        let limit = min(screenWidth, max(960, collapsedWidth))
+        return min(limit, max(380, collapsedWidth))...limit
+    }
+
+    var collapsedWidth: CGFloat {
+        let width = preferredCollapsed ?? (hasNotch ? notchWidth + 272 : 380)
+        return min(max(width, collapsedRange.lowerBound), collapsedRange.upperBound)
+    }
+
+    var expandedWidth: CGFloat {
+        min(max(preferredExpanded ?? 440, expandedRange.lowerBound), expandedRange.upperBound)
+    }
+
+    func wingWidth(expanded: Bool) -> CGFloat? {
+        guard hasNotch else { return nil }
+        return ((expanded ? expandedWidth : collapsedWidth) - notchWidth) / 2
+    }
+
+    init(hasNotch: Bool, barHeight: CGFloat, notchWidth: CGFloat, expandedMaxHeight: CGFloat, screenWidth: CGFloat = 1440) {
+        self.screenWidth = screenWidth
         self.hasNotch = hasNotch
         self.barHeight = barHeight
         self.notchWidth = notchWidth
@@ -28,6 +52,7 @@ struct IslandLayout: Equatable {
     }
 
     init(screen: NSScreen) {
+        screenWidth = screen.frame.width
         let left = screen.auxiliaryTopLeftArea?.width ?? 0
         let right = screen.auxiliaryTopRightArea?.width ?? 0
         hasNotch = left > 0 || right > 0

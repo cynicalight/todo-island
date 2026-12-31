@@ -26,6 +26,8 @@ final class AppState {
         static let ocrInterval = "ocrInterval"
         static let taskSource = "taskSourceKind"
         static let islandOffset = "islandOffset"
+        static let collapsedWidth = "islandCollapsedWidth"
+        static let expandedWidth = "islandExpandedWidth"
         static let showMenuBarIcon = "showMenuBarIcon"
     }
 
@@ -89,6 +91,45 @@ final class AppState {
         }
     }
 
+    @ObservationIgnored var onWidthChange: (() -> Void)?
+    @ObservationIgnored var onWidthPreview: ((Bool, Bool) -> Void)?
+    private var widthBeingEdited: Bool?
+    var previewingExpandedWidth: Bool { widthBeingEdited == true }
+
+    func setIslandWidth(_ width: CGFloat, expanded: Bool) {
+        let range = expanded ? layout.expandedRange : layout.collapsedRange
+        let value = min(range.upperBound, max(range.lowerBound, width.rounded()))
+        guard value != (expanded ? layout.expandedWidth : layout.collapsedWidth) else { return }
+        if expanded { layout.preferredExpanded = value } else { layout.preferredCollapsed = value }
+        onWidthChange?()
+        // Keyboard and accessibility adjustments need not begin a tracking session.
+        if widthBeingEdited == nil { saveIslandWidths() }
+    }
+
+    func previewIslandWidth(expanded: Bool, editing: Bool) {
+        if editing {
+            guard widthBeingEdited == nil else { return }
+            widthBeingEdited = expanded
+        } else {
+            guard widthBeingEdited == expanded else { return }
+            widthBeingEdited = nil
+            saveIslandWidths()
+        }
+        onWidthPreview?(expanded, editing)
+    }
+
+    func resetIslandWidths() {
+        layout.preferredCollapsed = nil
+        layout.preferredExpanded = nil
+        saveIslandWidths()
+        onWidthChange?()
+    }
+
+    private func saveIslandWidths() {
+        UserDefaults.standard.set(layout.preferredCollapsed.map { Double($0) }, forKey: Keys.collapsedWidth)
+        UserDefaults.standard.set(layout.preferredExpanded.map { Double($0) }, forKey: Keys.expandedWidth)
+    }
+
     /// True while the bar is dragged and through the release click, so it neither toggles nor opens settings.
     @ObservationIgnored var isDraggingIsland = false
 
@@ -127,6 +168,8 @@ final class AppState {
     /// Set by AppDelegate; the island's gear button calls it (the status item may be hidden by the notch).
     @ObservationIgnored var openSettings: () -> Void = {}
     @ObservationIgnored private var monitor: ActivityMonitor!
+    @ObservationIgnored private let matcher = WindowMatcher()
+    @ObservationIgnored private var matchTask: Task<Void, Never>?
 
     init() {
         let defaults = UserDefaults.standard
@@ -145,6 +188,8 @@ final class AppState {
         showMenuBarIcon = defaults.bool(forKey: Keys.showMenuBarIcon)
         islandOffset = CGFloat(defaults.double(forKey: Keys.islandOffset))
         ocrInterval = defaults.object(forKey: Keys.ocrInterval) as? Double ?? 1
+        layout.preferredCollapsed = (defaults.object(forKey: Keys.collapsedWidth) as? NSNumber).map { CGFloat($0.doubleValue) }
+        layout.preferredExpanded = (defaults.object(forKey: Keys.expandedWidth) as? NSNumber).map { CGFloat($0.doubleValue) }
         monitor = ActivityMonitor(mode: mode) { [weak self] activity in
             self?.update(activity: activity)
         }
@@ -163,6 +208,7 @@ final class AppState {
     func rebuildTasks() {
         tasks.stop()
         tasks = Self.makeStore(taskSource, google: google)
+        rematch()
         startTasks()
     }
 
@@ -298,7 +344,7 @@ final class AppState {
     private func update(activity new: Activity) {
         let trusted = Permissions.isAccessibilityTrusted
         if trusted != accessibilityTrusted { accessibilityTrusted = trusted }
-        let capture = Permissions.isScreenCaptureGranted
+        let capture = mode == .ocr && Permissions.isScreenCaptureGranted
         if capture != screenCaptureGranted { screenCaptureGranted = capture }
         guard new != activity else { return }
         activity = new
@@ -308,8 +354,29 @@ final class AppState {
     private func rematch() {
         // The edited item may have been completed or deleted elsewhere.
         if let editingID, !tasks.items.contains(where: { $0.id == editingID }) { cancelEditing() }
-        let candidates = tasks.items.map { ActivityMatcher.Candidate(id: $0.id, title: $0.title) }
-        let id = ActivityMatcher.bestMatch(context: activity.matchingContext, candidates: candidates)
-        if id != matchedID { matchedID = id }
+        matchTask?.cancel()
+        guard !tasks.items.isEmpty, !activity.windowTitle.isEmpty || !activity.ocrLines.isEmpty else {
+            if matchedID != nil { matchedID = nil }
+            return
+        }
+        matchTask = Task { [weak self, matcher, activity, items = tasks.items] in
+            let id = await matcher.match(activity, items: items)
+            guard !Task.isCancelled, let self, id != self.matchedID else { return }
+            self.matchedID = id
+        }
+    }
+}
+
+/// Keep natural-language tokenization off the UI thread. Only the latest task list is retained.
+private actor WindowMatcher {
+    private var candidates: [ActivityMatcher.Candidate] = []
+
+    func match(_ activity: Activity, items: [TodoItem]) -> String? {
+        guard !Task.isCancelled else { return nil }
+        if !candidates.elementsEqual(items, by: { $0.id == $1.id && $0.title == $1.title }) {
+            candidates = items.map { ActivityMatcher.Candidate(id: $0.id, title: $0.title) }
+        }
+        guard !Task.isCancelled else { return nil }
+        return ActivityMatcher.bestMatch(context: activity.matchingContext, candidates: candidates)
     }
 }

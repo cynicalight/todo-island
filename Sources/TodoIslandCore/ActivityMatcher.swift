@@ -6,9 +6,14 @@ public enum ActivityMatcher {
     public struct Candidate: Sendable, Equatable {
         public let id: String
         public let title: String
+        fileprivate let normalized: String
+        fileprivate let words: Set<String>
+
         public init(id: String, title: String) {
             self.id = id
             self.title = title
+            normalized = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            words = tokens(in: normalized)
         }
     }
 
@@ -20,12 +25,13 @@ public enum ActivityMatcher {
         candidates: [Candidate],
         threshold: Double = defaultThreshold
     ) -> String? {
+        guard !candidates.isEmpty else { return nil }
         let ctx = context.lowercased()
         guard !ctx.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let ctxTokens = tokens(in: ctx)
         var best: (id: String, score: Double, length: Int)?
         for candidate in candidates {
-            let s = score(title: candidate.title, context: ctx, contextTokens: ctxTokens)
+            let s = score(candidate, context: ctx, contextTokens: ctxTokens)
             guard s >= threshold else { continue }
             let length = candidate.title.count
             if let b = best, s < b.score || (s == b.score && length <= b.length) { continue }
@@ -35,22 +41,23 @@ public enum ActivityMatcher {
     }
 
     /// `context` must already be lowercased.
-    static func score(title: String, context: String, contextTokens: Set<String>) -> Double {
-        let t = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    private static func score(_ candidate: Candidate, context: String, contextTokens: Set<String>) -> Double {
+        let t = candidate.normalized
         guard t.count >= 2 else { return 0 }
         if containsWhole(t, in: context) { return 1 }
-        let titleTokens = tokens(in: t)
-        guard !titleTokens.isEmpty else { return 0 }
-        let hits = titleTokens.filter { token in
+        guard !candidate.words.isEmpty else { return 0 }
+        var hits = 0
+        for token in candidate.words {
             // CJK text tokenizes differently inside long OCR strings, so fall back to substring search.
-            contextTokens.contains(token) || (containsCJK(token) && context.contains(token))
-        }.count
-        return Double(hits) / Double(titleTokens.count)
+            if contextTokens.contains(token) || (containsCJK(token) && context.contains(token)) { hits += 1 }
+        }
+        return Double(hits) / Double(candidate.words.count)
     }
 
     /// CJK has no word boundaries, so substring search; Latin requires word boundaries ("gym" ≠ "gymnastics").
     static func containsWhole(_ phrase: String, in context: String) -> Bool {
-        if containsCJK(phrase) { return context.contains(phrase) }
+        guard context.contains(phrase) else { return false }
+        if containsCJK(phrase) { return true }
         let pattern = "(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: phrase) + "(?![\\p{L}\\p{N}])"
         return context.range(of: pattern, options: .regularExpression) != nil
     }

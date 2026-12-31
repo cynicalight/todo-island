@@ -2,32 +2,43 @@ import AppKit
 import ScreenCaptureKit
 import Vision
 
-/// Captures the frontmost window of `pid` and runs Vision text recognition on it.
+/// Captures a sampled front window and runs Vision text recognition on it.
 /// Text stays in memory only; nothing is written to disk.
 enum ScreenOCR {
     private static let maxLines = 40
     private static let maxCaptureWidth = 1600.0
 
-    static func recognizeFrontWindow(pid: pid_t) async -> [String]? {
-        guard let windowID = frontWindowID(pid: pid) else { return nil }
+    static func recognizeWindow(
+        _ windowID: CGWindowID,
+        pid: pid_t,
+        isAppFrontmost: @MainActor @Sendable () -> Bool
+    ) async -> [String]? {
+        guard !Task.isCancelled, await isAppFrontmost(), Permissions.isScreenCaptureGranted else { return nil }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-            guard let window = content.windows.first(where: { $0.windowID == windowID }) else { return nil }
+            guard !Task.isCancelled, let window = content.windows.first(where: { $0.windowID == windowID }),
+                  window.frame.width > 0, window.frame.height > 0,
+                  frontWindowID(pid: pid) == windowID,
+                  await isAppFrontmost() else { return nil }
             let filter = SCContentFilter(desktopIndependentWindow: window)
             let config = SCStreamConfiguration()
             let scale = min(1, maxCaptureWidth / max(window.frame.width, 1)) * 2
             config.width = Int(window.frame.width * scale)
             config.height = Int(window.frame.height * scale)
             config.showsCursor = false
+            try Task.checkCancellation()
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-            return try await Task.detached(priority: .utility) { try recognize(image) }.value
+            try Task.checkCancellation()
+            let lines = try recognize(image)
+            guard !Task.isCancelled, frontWindowID(pid: pid) == windowID else { return nil }
+            return lines
         } catch {
             return nil
         }
     }
 
     /// CGWindowList is ordered front-to-back, so the first normal-layer window of the pid is the front one.
-    private static func frontWindowID(pid: pid_t) -> CGWindowID? {
+    static func frontWindowID(pid: pid_t) -> CGWindowID? {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] else { return nil }
         for info in list {

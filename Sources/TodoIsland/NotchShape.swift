@@ -1,6 +1,59 @@
 // Adapted from CodeIsland (https://github.com/wxtsky/CodeIsland), MIT License,
 // Copyright (c) 2026 wxtsky. See THIRD_PARTY_NOTICES.md.
+import Metal
 import SwiftUI
+
+/// SwiftUI schedules the shaders with its own compositor. No display link, drawable queue
+/// or idle render loop. Unbundled SwiftPM runs and machines without Metal use native shapes.
+enum IslandGraphics {
+    static let library: ShaderLibrary? = {
+        guard let url = Bundle.main.url(forResource: "Island", withExtension: "metallib"),
+              MTLCreateSystemDefaultDevice() != nil else { return nil }
+        return ShaderLibrary(url: url)
+    }()
+}
+
+struct IslandShell: View, Animatable {
+    var topExtension: CGFloat
+    var bottomRadius: CGFloat
+    let barHeight: CGFloat
+    @Environment(\.displayScale) private var scale
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { .init(topExtension, bottomRadius) }
+        set { topExtension = newValue.first; bottomRadius = newValue.second }
+    }
+
+    var body: some View {
+        if let library = IslandGraphics.library {
+            Rectangle()
+                .fill(library.islandShell(.boundingRect, .float4(IslandLayout.shoulder, topExtension, bottomRadius, scale)))
+                .padding(.horizontal, -IslandLayout.shoulder)
+                .frame(minHeight: barHeight, alignment: .top)
+        } else {
+            NotchPanelShape(topExtension: topExtension, bottomRadius: bottomRadius, minHeight: barHeight)
+                .fill(.black)
+        }
+    }
+}
+
+struct IslandScrollEdge: View {
+    let bottom: Bool
+
+    var body: some View {
+        Group {
+            if let library = IslandGraphics.library {
+                Rectangle().fill(library.islandScrollEdge(.boundingRect, .float(bottom ? 1.0 : 0.0)))
+            } else {
+                LinearGradient(colors: [.black, .clear], startPoint: bottom ? .bottom : .top,
+                               endPoint: bottom ? .top : .bottom)
+            }
+        }
+        .frame(height: bottom ? 18 : 8)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
 
 /// Black island outline: flat top that flares into the menu bar via curved "wings",
 /// straight sides, continuous-curvature bottom corners.
@@ -9,14 +62,6 @@ struct NotchPanelShape: Shape {
     var bottomRadius: CGFloat
     /// Fixed minimum height — not animated, so spring overshoot never exposes the notch.
     var minHeight: CGFloat = 0
-
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(topExtension, bottomRadius) }
-        set {
-            topExtension = newValue.first
-            bottomRadius = newValue.second
-        }
-    }
 
     func path(in rect: CGRect) -> Path {
         let ext = topExtension
@@ -67,57 +112,27 @@ enum IslandAnimation {
     static let closeSettle: TimeInterval = 0.5
 }
 
-private struct BlurFadeModifier: ViewModifier {
-    let active: Bool
-    func body(content: Content) -> some View {
-        content
-            .blur(radius: active ? 5 : 0)
-            .opacity(active ? 0 : 1)
-    }
-}
-
-extension AnyTransition {
-    static var blurFade: AnyTransition {
-        .modifier(active: BlurFadeModifier(active: true), identity: BlurFadeModifier(active: false))
-    }
-}
-
-/// Text that briefly blurs when its content changes.
+/// Cross-fade in place: no delayed title swap or offscreen blur of the text layer.
 struct MorphText: View {
     let text: String
     var font: Font = .system(size: 12, weight: .medium)
     var color: Color = .white
 
-    @State private var displayed: String
-    @State private var blur: CGFloat = 0
-    @State private var generation = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(_ text: String, font: Font = .system(size: 12, weight: .medium), color: Color = .white) {
         self.text = text
         self.font = font
         self.color = color
-        _displayed = State(initialValue: text)
     }
 
     var body: some View {
-        Text(displayed)
+        Text(text)
             .font(font)
             .foregroundStyle(color)
             .lineLimit(1)
             .truncationMode(.tail)
-            .blur(radius: blur * 4)
-            .opacity(1 - blur * 0.15)
-            .onChange(of: text) { _, newText in
-                guard newText != displayed else { return }
-                generation += 1
-                let gen = generation
-                withAnimation(.easeOut(duration: 0.1)) { blur = 1 }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(60))
-                    guard gen == generation else { return }
-                    displayed = newText
-                    withAnimation(.easeOut(duration: 0.15)) { blur = 0 }
-                }
-            }
+            .contentTransition(.opacity)
+            .animation(reduceMotion ? nil : IslandAnimation.micro, value: text)
     }
 }

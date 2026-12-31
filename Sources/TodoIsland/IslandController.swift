@@ -77,6 +77,9 @@ final class IslandController {
     private var islandHeight: CGFloat = 0
     /// Hover-opened islands close when the pointer leaves; any click inside makes them stay.
     private var openedByHover = false
+    private var expansionBeforePreview: Bool?
+    private var activeScreen: NSScreen?
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     private var monitors: [Any] = []
     /// Pointer x and island offset when the bar was pressed; nil when no press is tracked.
     private var dragStart: (mouseX: CGFloat, offset: CGFloat)?
@@ -136,12 +139,46 @@ final class IslandController {
             MainActor.assumeIsolated { self?.refreshScreen() }
         }
         state.onDisplayChange = { [weak self] in self?.refreshScreen() }
+        state.onWidthChange = { [weak self] in
+            guard let self else { return }
+            self.setFrame(expanded: self.state.isExpanded, height: self.panel.frame.height)
+        }
+        state.onWidthPreview = { [weak self] in self?.previewWidth(expanded: $0, editing: $1) }
         state.onBeginEditing = { [weak self] in self?.panel.makeKeyAndOrderFront(nil) }
         installMonitors()
     }
 
     func toggle() {
+        guard expansionBeforePreview == nil else { return }
         state.isExpanded ? collapse() : expand(byHover: false)
+    }
+
+    /// Show the actual surface without stealing the slider's focus or triggering a fetch.
+    private func previewWidth(expanded: Bool, editing: Bool) {
+        hoverWork?.cancel()
+        fitWork?.cancel()
+        shrinkWork?.cancel()
+        let target: Bool
+        if editing {
+            expansionBeforePreview = state.isExpanded
+            panel.ignoresMouseEvents = true
+            target = expanded
+        } else {
+            guard let previous = expansionBeforePreview else { return }
+            expansionBeforePreview = nil
+            panel.ignoresMouseEvents = false
+            target = previous
+        }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if state.isExpanded != target {
+                state.isExpanded = target
+                setFrame(expanded: target, height: target ? state.layout.expandedMaxHeight : nil)
+            } else {
+                setFrame(expanded: target)
+            }
+        }
     }
 
     private func expand(byHover: Bool) {
@@ -157,8 +194,8 @@ final class IslandController {
         } else {
             panel.makeKeyAndOrderFront(nil)
         }
-        withAnimation(IslandAnimation.open) { state.isExpanded = true }
-        Task { await state.tasks.reload() }
+        withAnimation(reduceMotion ? nil : IslandAnimation.open) { state.isExpanded = true }
+        Task { await state.tasks.refreshOnOpen() }
     }
 
     func collapse() {
@@ -168,6 +205,11 @@ final class IslandController {
         state.commitEditing()
         openedByHover = false
         state.duePickerID = nil
+        if reduceMotion {
+            state.isExpanded = false
+            setFrame(expanded: false)
+            return
+        }
         withAnimation(IslandAnimation.close) { state.isExpanded = false }
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.state.isExpanded else { return }
@@ -178,6 +220,7 @@ final class IslandController {
     }
 
     private func hoverChanged(_ inside: Bool) {
+        guard expansionBeforePreview == nil, !state.isDraggingIsland else { return }
         hoverWork?.cancel()
         hoverWork = nil
         let action: () -> Void
@@ -200,10 +243,13 @@ final class IslandController {
     /// Grows the panel at once so growing content is never clipped; shrinks it only after the
     /// spring settles. A panel taller than the island would swallow clicks meant for windows below.
     private func islandHeightChanged(_ height: CGFloat) {
+        let height = height.rounded(.up)
+        guard islandHeight != height || (state.isExpanded && panel.frame.height != fittedHeight) else { return }
         islandHeight = height
         guard state.isExpanded else { return }
         fitWork?.cancel()
-        if fittedHeight > panel.frame.height {
+        guard fittedHeight != panel.frame.height else { return }
+        if fittedHeight > panel.frame.height || reduceMotion || expansionBeforePreview != nil {
             setFrame(expanded: true)
             return
         }
@@ -221,12 +267,16 @@ final class IslandController {
 
     private func refreshScreen() {
         guard let screen = Displays.screen(for: state.displayID) else { return }
-        state.layout = IslandLayout(screen: screen)
+        activeScreen = screen
+        var layout = IslandLayout(screen: screen)
+        layout.preferredCollapsed = state.layout.preferredCollapsed
+        layout.preferredExpanded = state.layout.preferredExpanded
+        if state.layout != layout { state.layout = layout }
         setFrame(expanded: state.isExpanded)
     }
 
     private func setFrame(expanded: Bool, height: CGFloat? = nil) {
-        guard let screen = Displays.screen(for: state.displayID) else { return }
+        guard let screen = activeScreen else { return }
         let layout = state.layout
         let width = (expanded ? layout.expandedWidth : layout.collapsedWidth) + 2 * IslandLayout.shoulder
         let height = height ?? (expanded ? fittedHeight : layout.barHeight)
@@ -236,7 +286,8 @@ final class IslandController {
             width: width,
             height: height
         )
-        panel.setFrame(frame, display: true)
+        guard frame != panel.frame else { return }
+        panel.setFrame(frame, display: false)
     }
 
     /// The panel's x for an island offset from the screen's center, keeping the island on screen.
@@ -255,7 +306,7 @@ final class IslandController {
             let onBar = event.locationInWindow.y >= panel.frame.height - state.layout.barHeight
             dragStart = onBar ? (NSEvent.mouseLocation.x, visibleOffset) : nil
         case .leftMouseDragged:
-            guard let start = dragStart, let screen = Displays.screen(for: state.displayID) else { return }
+            guard let start = dragStart, let screen = activeScreen else { return }
             let delta = NSEvent.mouseLocation.x - start.mouseX
             if !state.isDraggingIsland {
                 guard abs(delta) > Self.dragThreshold else { return }
@@ -281,7 +332,7 @@ final class IslandController {
 
     /// The panel's offset from the screen's center as shown, which is the stored one clamped to the screen.
     private var visibleOffset: CGFloat {
-        guard let screen = Displays.screen(for: state.displayID) else { return state.islandOffset }
+        guard let screen = activeScreen else { return state.islandOffset }
         return panel.frame.minX - (screen.frame.midX - panel.frame.width / 2)
     }
 

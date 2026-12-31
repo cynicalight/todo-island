@@ -43,15 +43,15 @@ final class EventKitBackend: TaskBackend {
         guard !selected.isEmpty else { return TaskFetch(lists: lists, tasks: []) }
 
         // Tags come from disk, off the main actor, while EventKit fetches.
-        let tagsTask = Task.detached(priority: .userInitiated) { ReminderTags.load() }
+        let tagsTask = needsLabels ? Task.detached(priority: .userInitiated) { ReminderTags.load() } : nil
         let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: selected)
         let reminders: [EKReminder] = await withCheckedContinuation { continuation in
             store.fetchReminders(matching: predicate) { reminders in
                 continuation.resume(returning: reminders ?? [])
             }
         }
-        let tags = await tagsTask.value
-        tagsUnavailable = tags == nil
+        let tags = await tagsTask?.value
+        tagsUnavailable = needsLabels && tags == nil
         let tasks = reminders.compactMap { reminder in
             snapshot(reminder, labels: tags?[reminder.calendarItemIdentifier] ?? [])
         }

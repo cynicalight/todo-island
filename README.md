@@ -57,7 +57,7 @@ TodoIsland 是住在 macOS 顶部刘海里的“当前在做什么”提醒岛�
 
 ## 构建运行
 
-需要 macOS 14+、Xcode / Swift 6 工具链。
+需要 macOS 14+、Xcode / Swift 6 工具链。`build.sh` 会预编译 Metal 着色器；如果 Xcode 缺少 Metal Toolchain，先运行 `xcodebuild -downloadComponent MetalToolchain`。macOS 26 及以上使用原生 Liquid Glass 控件，旧系统使用标准控件。
 
 ```bash
 ./build.sh --run      # 生成通用二进制的 build/TodoIsland.app 并启动
@@ -87,6 +87,7 @@ scripts/release.sh    # 生成 build/TodoIsland-<版本>.dmg 和 build/appcast.x
 | 展开快捷键 | 默认 `F9`。点按钮后按下新按键：F1–F20 可以单独用，其他键需含 ⌃/⌥/⌘；Esc 取消，可恢复默认。MacBook 键盘上默认要按 fn+F9，除非在系统设置里把 F1、F2 等键用作标准功能键 |
 | 开机自动启动 | `SMAppService` 登录项，注册的是当前这个 .app 的路径 |
 | 显示器 | 主屏幕（带菜单栏）或指定显示器；指定的显示器断开时暂用主屏幕 |
+| 小岛宽度 | 在「小岛 → 尺寸」分别拖动收起和展开宽度，屏幕顶部实时预览，松开后记住设置。展开宽度不会小于收起宽度；可一键恢复默认 |
 | 水平位置 | 按住小岛顶栏左右拖动，可沿屏幕顶边移动小岛（展开和收起时都行），松手后记住位置；拖到中间附近会吸附回刘海。设置里点“居中”恢复 |
 | 识别方式 / OCR 间隔 | 应用 + 窗口标题，或 OCR（1/2/5/10/30 秒） |
 | 任务来源 | 提醒事项（默认）或 Google Tasks。切换后各自保存列表开关和顺序设置 |

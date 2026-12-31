@@ -76,6 +76,10 @@ final class TaskStore {
     /// Placeholder ID → backend ID (nil: the add failed), so state holding the ID can follow it.
     @ObservationIgnored var onIDChange: ((String, String?) -> Void)?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var refresh: Task<Void, Never>?
+    @ObservationIgnored private var refreshPending = false
+    @ObservationIgnored private var lastRefresh: ContinuousClock.Instant?
+    @ObservationIgnored private var stopped = false
     /// Adds still saving: placeholder ID → the save, which yields the backend ID (nil on failure).
     @ObservationIgnored private var pendingAdds: [String: Task<String?, Never>] = [:]
     /// Backend ID → the placeholder ID its row was first drawn under (see `TodoItem.rowID`).
@@ -92,6 +96,7 @@ final class TaskStore {
     // MARK: Lifecycle
 
     func start(onChange: @escaping () -> Void) async {
+        guard !stopped else { return }
         self.onChange = onChange
         backend.onChange = { [weak self] in
             guard let self else { return }
@@ -103,14 +108,19 @@ final class TaskStore {
             access = .denied
             lastError = error.localizedDescription
         }
+        guard !stopped else { return }
         notice = backend.notice
         if access == .granted { await reload() }
-        startPolling()
+        if !stopped { startPolling() }
     }
 
     func stop() {
+        stopped = true
+        onChange = nil
+        backend.onChange = nil
         pollTask?.cancel()
         pollTask = nil
+        refresh?.cancel()
     }
 
     private func startPolling() {
@@ -126,18 +136,41 @@ final class TaskStore {
 
     // MARK: Reading
 
+    /// A hover crossing or rapid reopen should not start another network/database read.
+    func refreshOnOpen() async {
+        guard refresh == nil else { return }
+        if let lastRefresh, lastRefresh.duration(to: .now) < .seconds(5) { return }
+        await reload()
+    }
+
     func reload() async {
-        guard access == .granted else { return }
-        let excluded = excludedListIDs
-        do {
-            let fetch = try await backend.fetch(excluding: excluded, needsLabels: !sectionTags.isEmpty)
-            apply(fetch)
-            lastError = nil
-        } catch {
-            lastError = error.localizedDescription
+        guard !stopped, access == .granted else { return }
+        if let refresh {
+            // Writes or filter changes during a read require one fresh snapshot afterwards.
+            refreshPending = true
+            await refresh.value
+            return
         }
-        notice = backend.notice
-        onChange?()
+        let task = Task {
+            defer { refresh = nil }
+            repeat {
+                refreshPending = false
+                do {
+                    let fetch = try await backend.fetch(excluding: excludedListIDs, needsLabels: !sectionTags.isEmpty)
+                    guard !Task.isCancelled else { return }
+                    if refreshPending { continue }
+                    apply(fetch)
+                    lastRefresh = .now
+                    if lastError != nil { lastError = nil }
+                } catch {
+                    if Task.isCancelled { return }
+                    lastError = error.localizedDescription
+                }
+                if notice != backend.notice { notice = backend.notice }
+            } while refreshPending
+        }
+        refresh = task
+        await task.value
     }
 
     private func apply(_ fetch: TaskFetch) {
@@ -158,8 +191,12 @@ final class TaskStore {
         }
         // Rows still saving aren't in any fetch yet.
         let pending = pendingAdds.isEmpty ? [] : items.filter { pendingAdds[$0.id] != nil }
-        let arranged = arranged(fetched + pending)
-        if arranged != items { items = arranged }
+        if !pending.isEmpty { fetched.append(contentsOf: pending) }
+        let arranged = arranged(fetched)
+        if arranged != items {
+            items = arranged
+            onChange?()
+        }
     }
 
     /// Sort order, then the drag order, then grouped by section.
