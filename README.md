@@ -100,6 +100,8 @@ scripts/release.sh    # 生成 build/TodoIsland-<版本>.dmg 和 build/appcast.x
 
 发行版已内置桌面端 OAuth 客户端：在设置 → 任务来源里切换到 **Google Tasks**，点“连接…”在浏览器里完成 Google 授权即可。刷新令牌存在本机钥匙串，“断开连接”会删掉它。
 
+使用提醒事项时，应用不会读取 Google 凭据。切换到 Google Tasks 后，应用会先尝试静默恢复连接。如果 macOS 要求重新授权，请在任务来源里点“允许访问钥匙串…”，无需重新登录 Google。Debug 构建和未打包的命令行程序使用单独的钥匙串记录。
+
 从源码自行构建时，把 Google Cloud 控制台（已启用 **Tasks API**）下载的 **Desktop app** 凭据文件放到 `Resources/google-oauth.json`（已加入 `.gitignore`，`build.sh` 会打进 `TodoIsland.app/Contents/Resources/`），或在未内置凭据时直接在设置面板里填入客户端 ID 和密钥。
 
 和提醒事项的差别：Google Tasks 没有原生标签和列表颜色，分区只认备注里的 `#标签`；到期日只有日期没有时间；列表颜色按列表 ID 固定生成；没有推送通知，岛每 60 秒拉一次。

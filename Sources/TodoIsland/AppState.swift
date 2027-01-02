@@ -232,6 +232,7 @@ final class AppState {
         case .reminders:
             return TaskStore(backend: EventKitBackend())
         case .googleTasks:
+            google.restore()
             return TaskStore(backend: GoogleTasksBackend(tokens: google, transport: URLSessionTransport()))
         }
     }

@@ -297,7 +297,9 @@ private struct TaskList: View {
     private static let emptyHeight: CGFloat = 30
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drag: (id: String, index: Int, offset: CGFloat)?
+    // SwiftUI also resets this when a gesture is cancelled without calling onEnded.
+    @GestureState private var drag: (id: String, index: Int, offset: CGFloat)?
+    @State private var viewport: CGRect?
     /// The list got less height than its rows need and scrolls.
     @State private var overflows = false
 
@@ -324,7 +326,7 @@ private struct TaskList: View {
                 ? drag.index : items.firstIndex { $0.id == drag.id }
         }
         let from = source.flatMap { source in sections.firstIndex { $0.range.contains(source) } }
-        let drop = source.flatMap { dropTarget(from: $0, in: sections, layout: layout) }
+        let drop = source.flatMap { dropTarget(from: $0, offset: drag?.offset ?? 0, in: sections, layout: layout) }
         // Inside its own section the other rows slide to make room; across sections a line marks the slot.
         let target = drop.flatMap { $0.section == from ? sections[$0.section].range.lowerBound + $0.position : nil }
         let crossDrop = drop.flatMap { $0.section == from ? nil : $0 }
@@ -351,6 +353,11 @@ private struct TaskList: View {
                     }
                 }
             }
+            .onGeometryChange(for: CGRect?.self) { proxy in
+                drag == nil ? nil : proxy.bounds(of: .scrollView)
+            } action: {
+                viewport = $0
+            }
             // Completed rows collapse and added rows slide in. In-section drops commit in a
             // transaction with animations disabled, which this doesn't override.
             .animation(reduceMotion ? nil : IslandAnimation.reorder, value: rowIDs)
@@ -374,11 +381,12 @@ private struct TaskList: View {
         }
         .overlay(alignment: .top) { if overflows { IslandScrollEdge(bottom: false) } }
         .overlay(alignment: .bottom) { if overflows { IslandScrollEdge(bottom: true) } }
-        .animation(reduceMotion ? nil : IslandAnimation.reorder, value: drop)
     }
 
     private func row(_ item: TodoItem, index: Int, showsList: Bool, source: Int?, target: Int?) -> some View {
         let isDragged = index == source
+        let displacement = shift(index, source: source, target: target)
+        let offset = isDragged ? dragOffset(drag?.offset ?? 0, source: index, layout: layout) : 0
         return TodoRow(
             item: item,
             // The section markers the island writes are shown as sections, not as notes.
@@ -408,7 +416,9 @@ private struct TaskList: View {
             onSetDue: { state.setDue(item, to: $0) }
         )
         .frame(height: state.editingID == item.id ? Self.editRowHeight : Self.rowHeight)
-        .offset(y: isDragged ? drag?.offset ?? 0 : shift(index, source: source, target: target))
+        .offset(y: displacement)
+        .animation(reduceMotion ? nil : IslandAnimation.reorder, value: displacement)
+        .offset(y: offset)
         .zIndex(isDragged ? 1 : 0)
         .transition(.opacity.combined(with: .offset(y: 6)))
         // Dragging inside the title field selects text, so an editing row doesn't reorder.
@@ -437,12 +447,20 @@ private struct TaskList: View {
         return layout
     }
 
+    // Keep the preview and the release hit test on the same visible row.
+    private func dragOffset(_ translation: CGFloat, source: Int, layout: Layout) -> CGFloat {
+        let origin = layout.rowTop[source]
+        let top = max(layout.slots[0].y, viewport?.minY ?? 0)
+        let bottom = min(layout.height, viewport?.maxY ?? layout.height) - Self.rowHeight
+        return max(top, min(origin + translation, bottom)) - origin
+    }
+
     /// The insertion boundary nearest the dragged row's leading edge, so a row moves once it has
     /// travelled half a row.
-    private func dropTarget(from source: Int, in sections: [TodoSection], layout: Layout) -> Drop? {
+    private func dropTarget(from source: Int, offset: CGFloat, in sections: [TodoSection], layout: Layout) -> Drop? {
         guard let from = sections.firstIndex(where: { $0.range.contains(source) }),
               layout.rowTop.indices.contains(source) else { return nil }
-        let offset = drag?.offset ?? 0
+        let offset = dragOffset(offset, source: source, layout: layout)
         let edge = layout.rowTop[source] + offset + (offset > 0 ? Self.rowHeight : 0)
         // Slots are sorted. At an exact midpoint prefer the earlier slot, as on release.
         var low = 0
@@ -472,21 +490,19 @@ private struct TaskList: View {
     }
 
     private func reorderGesture(_ id: String, index: Int) -> some Gesture {
-        DragGesture(minimumDistance: 4)
-            .onChanged { value in
+        DragGesture(minimumDistance: 4, coordinateSpace: .global)
+            .updating($drag) { value, drag, _ in
                 drag = (id, index, value.translation.height)
             }
-            .onEnded { _ in
+            .onEnded { value in
                 let tasks = state.tasks
                 let sections = tasks.sections
                 guard let source = tasks.items.firstIndex(where: { $0.id == id }),
                       let from = sections.firstIndex(where: { $0.range.contains(source) }),
                       // Rows can't be dragged while one is being edited, so no row is taller.
-                      let drop = dropTarget(from: source, in: sections, layout: Self.layout(sections, editing: nil))
-                else {
-                    drag = nil
-                    return
-                }
+                      let drop = dropTarget(from: source, offset: value.translation.height, in: sections,
+                                            layout: Self.layout(sections, editing: nil))
+                else { return }
                 if drop.section == from {
                     // Rows already sit at their final slots via offsets; swapping data and clearing
                     // offsets in one non-animated transaction keeps them visually still.
@@ -494,12 +510,10 @@ private struct TaskList: View {
                     transaction.disablesAnimations = true
                     withTransaction(transaction) {
                         tasks.move(id, toSection: drop.section, position: drop.position)
-                        drag = nil
                     }
                 } else {
                     withAnimation(reduceMotion ? nil : IslandAnimation.reorder) {
                         tasks.move(id, toSection: drop.section, position: drop.position)
-                        drag = nil
                     }
                 }
             }

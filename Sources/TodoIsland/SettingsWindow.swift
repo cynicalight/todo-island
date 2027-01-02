@@ -250,7 +250,7 @@ private struct TaskSettings: View {
                     Button("断开连接", action: state.disconnectGoogle)
                         .glassAction()
                 } else {
-                    Button(state.google.isConnecting ? "等待授权…" : "连接…") {
+                    Button(state.google.needsKeychainAccess ? "允许访问钥匙串…" : (state.google.isConnecting ? "等待授权…" : "连接…")) {
                         Task { await state.connectGoogle() }
                     }
                     .glassAction(prominent: true)

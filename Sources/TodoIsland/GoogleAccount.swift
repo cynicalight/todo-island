@@ -1,4 +1,5 @@
 import AppKit
+import LocalAuthentication
 import Observation
 import TodoIslandCore
 
@@ -27,7 +28,12 @@ final class GoogleAccount: AccessTokenSource {
         static let clientSecret = "googleClientSecret"
     }
 
-    private static let keychainService = "app.todoisland.TodoIsland.google"
+    #if DEBUG
+    private static let keychainService = "app.todoisland.TodoIsland.development.google"
+    #else
+    private static let keychainService = Bundle.main.bundleIdentifier == "app.todoisland.TodoIsland"
+        ? "app.todoisland.TodoIsland.google" : "app.todoisland.TodoIsland.development.google"
+    #endif
     private static let keychainAccount = "refreshToken"
 
     var clientID: String {
@@ -36,7 +42,8 @@ final class GoogleAccount: AccessTokenSource {
     var clientSecret: String {
         didSet { UserDefaults.standard.set(clientSecret, forKey: Keys.clientSecret) }
     }
-    private(set) var isConnected: Bool
+    private(set) var isConnected = false
+    private(set) var needsKeychainAccess = false
     private(set) var isConnecting = false
     private(set) var error: String?
 
@@ -54,9 +61,20 @@ final class GoogleAccount: AccessTokenSource {
         hasBuiltInCredentials = bundled != nil
         clientID = UserDefaults.standard.string(forKey: Keys.clientID) ?? ""
         clientSecret = UserDefaults.standard.string(forKey: Keys.clientSecret) ?? ""
-        let stored = Keychain.load(service: Self.keychainService, account: Self.keychainAccount)
-        refreshTokenValue = stored
-        isConnected = stored != nil
+    }
+
+    func restore(allowPrompt: Bool = false) {
+        guard refreshTokenValue == nil else { return }
+        do {
+            refreshTokenValue = try Keychain.load(service: Self.keychainService, account: Self.keychainAccount,
+                                                  allowPrompt: allowPrompt)
+            isConnected = refreshTokenValue != nil
+            needsKeychainAccess = false
+            error = nil
+        } catch {
+            needsKeychainAccess = true
+            self.error = "无法读取已保存的 Google 凭据，请允许访问钥匙串。"
+        }
     }
 
     var config: GoogleOAuthConfig {
@@ -95,6 +113,10 @@ final class GoogleAccount: AccessTokenSource {
     // MARK: Connecting
 
     func connect() async {
+        if needsKeychainAccess {
+            restore(allowPrompt: true)
+            return
+        }
         error = nil
         guard config.isConfigured else {
             error = "先填 OAuth 客户端 ID 和密钥"
@@ -184,18 +206,25 @@ final class GoogleAccount: AccessTokenSource {
 }
 
 enum Keychain {
-    static func load(service: String, account: String) -> String? {
+    static func load(service: String, account: String, allowPrompt: Bool) throws -> String? {
+        let context = LAContext()
+        context.interactionNotAllowed = !allowPrompt
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
+            kSecUseAuthenticationContext as String: context,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = item as? Data,
+              let token = String(data: data, encoding: .utf8) else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status == errSecSuccess ? errSecDecode : status))
+        }
+        return token
     }
 
     static func save(_ value: String, service: String, account: String) {
