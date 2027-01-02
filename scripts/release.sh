@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build build/TodoIsland-<version>.dmg (app + Applications shortcut, app icon as volume icon) and
 # build/appcast.xml, the Sparkle feed that points at it.
-# Requires the "TodoIsland Release" signing certificate, Resources/google-oauth.json, and the Sparkle EdDSA private key
+# Requires a Developer ID Application certificate, Resources/google-oauth.json, and the Sparkle EdDSA private key
 # (created by Sparkle's generate_keys) in the login keychain.
 # Usage: scripts/release.sh
 #   then publish both files: gh release create v<version> build/TodoIsland-<version>.dmg build/appcast.xml
@@ -9,8 +9,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if ! security find-identity -p codesigning 2>/dev/null | grep -q '"TodoIsland Release"'; then
-    echo "error: \"TodoIsland Release\" certificate not found; releases must keep the same signature" >&2
+TEAM_ID=X8547QFY59
+IDENTITY="$(security find-identity -v -p codesigning | awk -v team="($TEAM_ID)\"" '
+    /"Developer ID Application: / && index($0, team) && !found { print $2; found=1 }
+')"
+if [[ -z "$IDENTITY" ]]; then
+    echo "error: valid Developer ID Application certificate for team $TEAM_ID required" >&2
     exit 1
 fi
 if [[ ! -f Resources/google-oauth.json ]]; then
@@ -18,7 +22,8 @@ if [[ ! -f Resources/google-oauth.json ]]; then
     exit 1
 fi
 
-./build.sh
+SIGN_IDENTITY="$IDENTITY" DEVELOPER_ID_RELEASE=1 ./build.sh
+codesign --verify --deep --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$TEAM_ID\" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" build/TodoIsland.app
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' Resources/Info.plist)"
 MIN_OS="$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' Resources/Info.plist)"
@@ -41,7 +46,8 @@ hdiutil detach -quiet "$WORK/mnt"
 
 rm -f "$DMG"
 hdiutil convert -quiet "$WORK/rw.dmg" -format UDZO -imagekey zlib-level=9 -o "$DMG"
-codesign --force --timestamp=none --sign "$(security find-identity -p codesigning | awk 'index($0, "\"TodoIsland Release\"") { print $2; exit }')" "$DMG"
+codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+codesign --verify --strict "$DMG"
 shasum -a 256 "$DMG"
 
 # Sparkle verifies the download with this EdDSA signature against SUPublicEDKey in Info.plist.

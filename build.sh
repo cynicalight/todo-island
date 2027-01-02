@@ -32,26 +32,27 @@ rm -rf "$SPARKLE/Versions/B/XPCServices" "$SPARKLE/XPCServices"
 # Readable by every user regardless of the builder's umask (copies keep these modes on install).
 chmod -R u=rwX,go=rX "$APP"
 
-# Signing identity, first found wins:
-#   1. $SIGN_IDENTITY
-#   2. "TodoIsland Release" — the self-signed release certificate (see README). Releases must use it:
-#      macOS keys Accessibility / Screen Recording grants to the signing certificate, so a constant
-#      certificate keeps those grants across updates.
-#   3. any "Apple Development" certificate
-#   4. ad-hoc ("-"): runs, but macOS asks for permissions again after every build.
-# Self-signed certificates are untrusted, so look them up without `-v` and sign by SHA-1.
+# Local builds keep the previous fallback order. scripts/release.sh supplies a verified
+# Developer ID identity and requires a secure timestamp for every nested signature.
 find_identity() {
     security find-identity -p codesigning 2>/dev/null | awk -v name="$1" 'index($0, "\"" name) { print $2; exit }'
 }
 IDENTITY="${SIGN_IDENTITY:-$(find_identity "TodoIsland Release")}"
 IDENTITY="${IDENTITY:-$(find_identity "Apple Development")}"
-# Inside-out: Sparkle's helpers, the framework, then the app. Sparkle checks that an update is
-# signed by the same certificate as the running app, so all of it uses one identity.
-sign() { codesign --force --options runtime --timestamp=none --sign "${IDENTITY:--}" "$@"; }
+timestamp=--timestamp=none
+if [[ "${DEVELOPER_ID_RELEASE:-0}" == 1 ]]; then
+    timestamp=--timestamp
+fi
+sign() { codesign --force --options runtime "$timestamp" --sign "${IDENTITY:--}" "$@"; }
 sign "$SPARKLE/Versions/B/Autoupdate"
 sign "$SPARKLE/Versions/B/Updater.app"
 sign "$SPARKLE"
-sign --entitlements Resources/TodoIsland.entitlements "$APP"
+if [[ "${DEVELOPER_ID_RELEASE:-0}" == 1 ]]; then
+    # All embedded code has the same Team ID, so keep library validation enabled.
+    sign "$APP"
+else
+    sign --entitlements Resources/TodoIsland.entitlements "$APP"
+fi
 echo "Built $APP (signed with: $(codesign -dvv "$APP" 2>&1 | awk -F= '/^Authority=/ {print $2; exit}' || true))"
 
 if [[ "${1:-}" == "--run" ]]; then

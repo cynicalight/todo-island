@@ -44,12 +44,9 @@ TodoIsland 是住在 macOS 顶部刘海里的“当前在做什么”提醒岛�
 
 从 [Releases](https://github.com/cynicalight/todo-island/releases) 下载 `TodoIsland-<版本>.dmg`，打开后把 TodoIsland 拖进“应用程序”。支持 macOS 14+，Apple 芯片和 Intel 都能用。
 
-这个 app 用的是自签名证书，没有经过 Apple 公证，所以第一次打开会被系统拦下，提示“无法验证开发者”。放行方法二选一：
+从 0.7.3 起，正式版使用 Apple Developer ID Application 签名（2.5 HK LIMITED，团队 ID `X8547QFY59`）。0.7.3 未经 Apple 公证。如果首次打开时 macOS 拦截，请先确认安装包来自本仓库的 Releases，再到“系统设置 → 隐私与安全性”中点“仍要打开”。
 
-- 打开“系统设置 → 隐私与安全性”，拉到底，点 TodoIsland 旁边的“仍要打开”。
-- 或者在终端运行：`xattr -dr com.apple.quarantine /Applications/TodoIsland.app`
-
-放行只需要一次。之后的版本都用同一张证书签名，覆盖安装后，已经授予的“辅助功能”“屏幕录制”和“完全磁盘访问权限”都会保留。
+从旧版自签名切换到 Developer ID 时，macOS 可能再次要求授权钥匙串、辅助功能或屏幕录制。使用 Google Tasks 的用户确认请求来自已安装的 TodoIsland 后，可以选择“始终允许”。后续正式版沿用相同的团队身份。
 
 从 0.4.0 起自带自动更新（[Sparkle](https://sparkle-project.org)）：每天检查一次 GitHub Releases，有新版本时弹窗提示，确认后自动下载、替换并重启。也可以在菜单栏图标 →“检查更新…”或设置 → 更新里手动检查、关闭自动检查。0.3.0 及更早的版本没有这个功能，需要手动装一次 0.4.0。
 
@@ -65,9 +62,7 @@ swift test            # 匹配逻辑的单元测试
 scripts/release.sh    # 生成 build/TodoIsland-<版本>.dmg 和 build/appcast.xml
 ```
 
-`build.sh` 按以下顺序选签名证书：`SIGN_IDENTITY` 环境变量 → 钥匙串里的 `TodoIsland Release` → `Apple Development` → ad-hoc。不用 ad-hoc 是因为 macOS 按签名证书记录权限，证书不变，重新构建后就不用重新授权。Sparkle.framework 会嵌进 `Contents/Frameworks` 并用同一张证书签名；自签名证书没有 Team ID，所以 app 带了 `com.apple.security.cs.disable-library-validation` 权限，否则 hardened runtime 不允许加载这个框架。
-
-发布用的 `TodoIsland Release` 是一张自签名代码签名证书，私钥只存在维护者的登录钥匙串里。换了证书，所有用户升级后都要重新授予权限，所以 `scripts/release.sh` 找不到这张证书时会直接报错退出。
+本地 `build.sh` 按 `SIGN_IDENTITY` → `TodoIsland Release` → `Apple Development` → ad-hoc 的顺序选择签名。正式发布必须使用 `scripts/release.sh`，脚本只接受指定团队的有效 Developer ID Application 证书，不会回退到本地签名。应用、Sparkle 及其辅助程序和 DMG 均使用同一身份和安全时间戳，正式版保留系统的动态库验证。
 
 旧版本叫 FocusIsland，改名时连同 `CFBundleIdentifier`（`app.todoisland.TodoIsland`）和签名证书（`TodoIsland Release`）一起换了：macOS 按 bundle id + 签名证书记录 TCC 授权（提醒事项、完全磁盘访问、辅助功能、屏幕录制）和 `SMAppService` 登录项，换成新的就等于另一个 app。所以旧版不靠 Sparkle 升级 —— 删掉 `/Applications/FocusIsland.app`，装新的 TodoIsland，重新授权一次。
 
